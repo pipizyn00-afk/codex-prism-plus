@@ -2700,6 +2700,9 @@ test('update card distinguishes local preview from released UI and explains lega
     assert.match(await report(phase),re);
     assert.equal(await card.getByRole('button',{name:'检查更新'}).isEnabled(),true);
   }
+  assert.equal(await card.getByRole('link').count(),0);
+  assert.match(await report('incompatible'),/完整安装/);
+  assert.equal(await card.getByRole('link',{name:'打开发布页'}).getAttribute('href'),'https://github.com/pipizyn00-afk/codex-prism-plus/releases');
   assert.match(await report('installed',{base:'0.2.0'}),/后台.*0\.2\.0/);
   assert.doesNotMatch(await report('current'),/undefined|null/);
 });

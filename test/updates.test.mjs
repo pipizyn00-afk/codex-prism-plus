@@ -61,6 +61,8 @@ test('update verification binds signature to project, trusted key, version and e
   assert.throws(()=>verify(raw,second),/identity/);
   assert.throws(()=>verify(raw.replace(next,second)),/signature/);
   assert.throws(()=>verify(seal(payloadFor(next,files).replace(PROJECT,'Other/Other'))),/identity/);
+  assert.equal(PROJECT,'pipizyn00-afk/codex-prism-plus');
+  assert.throws(()=>verify(seal(payloadFor(next,files).replace(PROJECT,'XiGuaOhh/codex-prism'))),/identity/);
   assert.throws(()=>verify(seal(payloadFor(next,{...files,'../daemon.mjs':'bad'}))),/incompatible/);
   assert.throws(()=>verify(' '.repeat(LIMIT+1)),/limit/);
   assert.ok(compileRuntimeBundle(undefined,ui).script.includes(next));

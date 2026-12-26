@@ -1,5 +1,7 @@
 # Prism 界面包发布指南
 
+> **Codex Prism Plus**　以下是上游的发布记录与流程。本分支从 v1.0.0 起单独编号，`src/updates/release.mjs` 中的 `PROJECT` 指向 `pipizyn00-afk/codex-prism-plus`，上游签名包会被拒绝。`src/updates/publisher.pub` 仍是上游公钥，本分支没有对应私钥，因此暂时只能发布完整版本。发布时不附带 `codex-prism-ui.json`，面板会提示用户完整安装。如需签名热更新，先在自己的 Windows 账号下生成密钥（`publisher-key.ps1` 中另取密钥名），替换公钥后重新分发完整版本。
+
 ## 适用范围
 
 ### v0.3.9 渲染优化与 Windows 更新恢复

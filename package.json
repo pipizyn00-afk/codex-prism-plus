@@ -1,7 +1,7 @@
 {
   "name": "codex-prism-plus",
   "private": true,
-  "version": "0.3.9",
+  "version": "1.0.0",
   "description": "Unofficial Windows fork of XiGuaOhh/codex-prism with a Wallpaper Engine gallery and collapsible project chat lists.",
   "type": "module",
   "license": "GPL-3.0-only",

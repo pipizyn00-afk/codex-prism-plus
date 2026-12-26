@@ -885,7 +885,7 @@ function updateCard(ui) {
   const busy=['checking','fetching','applying'].includes(phase);
   const size=Math.ceil(bytes/1024)+' KB';
   const messages={
-    idle:['手动检查 GitHub 正式版，确认后更新界面。','Manually check stable releases on GitHub. Confirm before updating.'],
+    idle:['手动检查 Prism Plus 的 GitHub 正式版，确认后更新界面。','Manually check Prism Plus releases on GitHub. Confirm before updating.'],
     checking:['正在检查 GitHub 正式版…','Checking GitHub for releases…'],
     current:published && published!==current ?
       ['本机界面版本高于 GitHub 正式版 v'+published+'，已保留本机版本。','Your local UI is newer than the GitHub release v'+published+'. No changes made.'] :
@@ -895,8 +895,8 @@ function updateCard(ui) {
     applying:['正在切换并检查所有窗口…','Switching and checking all windows…'],
     installed:['已更新所有窗口，设置和图库已保留。','All windows updated. Settings and gallery preserved.'],
     rolledBack:['已恢复上一版界面。','Previous interface restored.'],
-    unpublished:['暂未找到正式发布的版本。','No published release found.'],
-    incompatible:['这个版本需要完整安装包。请查看项目发布说明。','This release needs a full install. See the project releases.'],
+    unpublished:['Prism Plus 暂未发布正式版。','Prism Plus has no published release yet.'],
+    incompatible:['新版本需要完整安装，请打开发布页查看步骤。','This release needs a full install. Open the release page for steps.'],
     network:['无法连接 GitHub 更新接口，请检查网络后重试。','Cannot reach the GitHub API. Check your connection and try again.'],
     timeout:['连接 GitHub 超时，原版本已保留。请稍后重新检查。','GitHub timed out. Your version is unchanged. Check again later.'],
     denied:['GitHub 拒绝访问，请检查网络或稍后重试。','GitHub denied access. Check your connection or try again later.'],
@@ -919,6 +919,11 @@ function updateCard(ui) {
       if(ev.isTrusted) ui.ask(question,title,event=>ui.requestUpdate(event,action,version,current));
     });
     actions.append(b);
+  }
+  if(phase==='incompatible'){
+    const link=el('a','chip project-star',text('打开发布页','Open releases'),icon('arrow',14));
+    Object.assign(link,{href:'https://github.com/pipizyn00-afk/codex-prism-plus/releases',target:'_blank',rel:'noopener noreferrer'});
+    actions.append(link);
   }
   if(phase==='available')confirm('install',available,text('更新到 v','Install v')+available,
     text('从 GitHub 下载并在所有窗口运行 v'+available+' 的界面代码？保留当前设置，可回退一次。','Download v'+available+' from GitHub and run its UI code in all windows? Settings stay in place. One rollback is available.'));
@@ -992,8 +997,10 @@ function systemView(ui) {
     card(heading(text('快捷键','Keyboard'),icon('keyboard')),
       line(text('开关面板','Toggle dock'),el('kbd','','Alt + Shift + P')),
       line(text('切换页签','Switch tab'),el('kbd','','1 – 5')),line(text('收起面板','Close'),el('kbd','','Esc'))),
-    card(heading('Codex Prism',el('span','metric','GPL-3.0')),
-      note(text('非官方移植，原作来自 RMvdesi / Obsidian Prism。','Unofficial port of Obsidian Prism by RMvdesi.')),
+    card(heading('Codex Prism Plus',el('span','metric','GPL-3.0')),
+      note(text('非官方分支，基于 XiGuaOhh / Codex Prism v0.3.9。','Unofficial fork of Codex Prism v0.3.9 by XiGuaOhh.')),
+      el('code','source','github.com/pipizyn00-afk/codex-prism-plus'),
+      note(text('原作来自 RMvdesi / Obsidian Prism。','Original work: Obsidian Prism by RMvdesi.')),
       el('code','source','github.com/RMvdesi/obsidian-prism'),
       note('0DNANCY · AG Pulse · LLYSH-HANNARI · yiheng8023 · chimney'),
       el('code','source',VERSION)),

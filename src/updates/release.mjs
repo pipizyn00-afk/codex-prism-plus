@@ -3,7 +3,8 @@ import {createHash,createPublicKey,verify} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {UI_PARTS} from '../runtime/bundle-compiler.mjs';
 
-export const PROJECT='XiGuaOhh/codex-prism';
+// Upstream packages fail the identity check, so they cannot replace this fork's UI.
+export const PROJECT='pipizyn00-afk/codex-prism-plus';
 export const ASSET='codex-prism-ui.json';
 export const LIMIT=3*1024*1024;
 let pinnedKey;

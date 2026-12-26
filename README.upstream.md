@@ -1,4 +1,4 @@
-> This is the original v0.3.9 guide. Follow the [Codex Prism Plus instructions](./README.md) for this fork's dependencies and setup. Upstream UI updates may replace fork features.
+> This is the original v0.3.9 guide. Follow the [Codex Prism Plus instructions](./README.md) for this fork's dependencies and setup. The fork has its own version numbers and only checks its own releases.
 
 <div align="center">
 

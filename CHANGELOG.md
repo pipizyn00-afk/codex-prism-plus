@@ -1,5 +1,17 @@
 # 更新日志 · Changelog
 
+## Codex Prism Plus v1.0.0 · 2026-12-26
+
+基于上游 v0.3.9。从这一版起单独编号，更早的条目来自上游。
+
+- **创意工坊**　工坊并入图库页，可切换「图库」和「创意工坊」。支持搜索、类型筛选和取消导入，最新下载排在前面。自动查找 Steam 和 FFmpeg，失败时说明原因和处理办法。
+- **壁纸导入**　视频可直接导入或转码，场景录制为 12 秒循环视频，网页壁纸离线渲染到 3840 × 2160。
+- **对话**　展开的项目对话列表可以收起，已发送的消息可以按原文重新发送。
+- **更新源**　面板只检查本仓库的正式版，不再安装上游界面包，避免覆盖本分支的功能。
+- **用量热力图**　修复刚打开窗口或切换记录窗口时漏记用量的问题。
+
+Unofficial fork of upstream v0.3.9 with its own version numbers. Adds the Workshop browser, scene, video and Web wallpaper import, collapsible project chats and resend. Updates now come from this repository only. The usage heatmap no longer misses tokens reported before its write lock is ready.
+
 ## [v0.3.9](https://github.com/XiGuaOhh/codex-prism/releases/tag/v0.3.9) · 2026-12-20
 
 ### 渲染优化与 Windows 更新恢复
