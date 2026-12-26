@@ -38,9 +38,9 @@ npm.cmd run status
 
 ## 使用 Wallpaper Engine
 
-1. 在 Steam 中安装 Wallpaper Engine，订阅壁纸并等它下载完成。扫描从默认 Steam 安装目录的 `steamapps\libraryfolders.vdf` 读取各游戏库。
-2. 准备带有 `ffmpeg.exe` 和 `ffprobe.exe` 的 FFmpeg。当前代码从 `%LOCALAPPDATA%\Microsoft\WinGet\Links` 调用这两个文件。只装到其他目录或只设置 PATH 时，工坊导入可能失败。
-3. 打开 **壁纸 → Wallpaper Engine · 创意工坊**，按标题或工坊 ID 搜索，点击缩略图应用。新下载的项目可点「刷新」。
+1. 在 Steam 中安装 Wallpaper Engine，订阅壁纸并等它下载完成。Steam 可以装在任意目录，扫描会读取它登记的所有游戏库。
+2. 安装 FFmpeg：`winget install --id Gyan.FFmpeg -e`。通过 PATH、Scoop 或 Chocolatey 安装的也能识别，需要同一目录里有 `ffmpeg.exe` 和 `ffprobe.exe`。没有 FFmpeg 时仍可浏览和切换已导入的壁纸，面板会提示安装方法。
+3. 打开 **壁纸 → 创意工坊**，按标题或工坊 ID 搜索，点击缩略图应用。导入过程可以取消，导入后可直接收藏。新下载的项目排在最前，点搜索框旁的「重新扫描」即可看到。
 
 | 类型 | 显示方式与限制 |
 | --- | --- |
@@ -78,4 +78,4 @@ npm.cmd run status
 
 [GPL-3.0-only](./LICENSE) · [修改与署名声明](./NOTICE) · [第三方声明](./THIRD_PARTY_NOTICES.md) · [上游中文说明](./README.zh-CN.md) · [Upstream English guide](./README.upstream.md)
 
-**English** · Unofficial Windows fork of Codex Prism v0.3.9. Run `npm.cmd ci --ignore-scripts` and `npm.cmd run install:codex` with Node.js 22+. Launch **Codex (Prism)**, then open **Alt + Shift + P → Gallery** for local Wallpaper Engine projects. Workshop import expects FFmpeg and FFprobe in the per-user WinGet Links directory. **Show less** returns an expanded project to five chats. The optional preset contains no personal media or library history.
+**English** · Unofficial Windows fork of Codex Prism v0.3.9. Run `npm.cmd ci --ignore-scripts` and `npm.cmd run install:codex` with Node.js 22+. Launch **Codex (Prism)**, then open **Alt + Shift + P → Gallery → Workshop** for local Wallpaper Engine projects. Workshop import needs FFmpeg and FFprobe from WinGet, PATH, Scoop or Chocolatey. **Show less** returns an expanded project to five chats. The optional preset contains no personal media or library history.

@@ -8,7 +8,9 @@ const paths = {
   mascot:'M4 13V4l5 3h6l5-3v9c0 4-3 7-8 7s-8-3-8-7Zm5-1v1m6-1v1m-4 3h2',
   system:'m9 4 1-2h4l1 2 2 1 2.4-.1 2 3.6L20 11v2l1.4 2.5-2 3.6L17 19l-2 1-1 2h-4l-1-2-2-1-2.4.1-2-3.6L4 13v-2L2.6 8.5l2-3.6L7 5l2-1Zm-.5 8a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0Z',
   close:'M6 6l12 12m0-12L6 18', pin:'M8 3h8l-1 7 3 3v2H6v-2l3-3-1-7Zm4 12v6', check:'m5 12 4.2 4.2L19 6.5',
-  add:'M12 4v16M4 12h16', heart:'M20 5c-2.5-2.5-6.2-1.6-8 1-1.8-2.6-5.5-3.5-8-1-5.4 5.4 1 10 8 16 7-6 13.4-10.6 8-16Z',
+  add:'M12 4v16M4 12h16', back:'m15 6-6 6 6 6', search:'M4 11a7 7 0 1 0 14 0 7 7 0 1 0-14 0Zm12 5 5 5',
+  alert:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0Zm9-5v6m0 3.2h.1', layers:'m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5',
+  globe:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0Zm0 0h18M12 3q8 9 0 18-8-9 0-18Z', heart:'M20 5c-2.5-2.5-6.2-1.6-8 1-1.8-2.6-5.5-3.5-8-1-5.4 5.4 1 10 8 16 7-6 13.4-10.6 8-16Z',
   star:'m12 2.5 3 6.1 6.8 1-4.9 4.7 1.2 6.7-6.1-3.2L5.9 21l1.2-6.7-4.9-4.7 6.8-1Z',
   copy:'M9 9h12v12H9zM15 6V3H3v12h3',
   upload:'M5 15v4q0 1 1 1h12q1 0 1-1v-4M12 16V4m-5 5 5-5 5 5',
@@ -247,105 +249,263 @@ function appearanceView(ui) {
       text('使用 Codex 自带的深浅配色，保留 Prism 的其他效果。','Use the built-in Codex palette and keep other Prism effects.'))),
   ];
 }
-// Workshop browser, local Windows extension.
-function workshopBrowser(ui){
-  const root=el('div','we-browser');
-  const status=el('div','we-message');
-  status.setAttribute('role','status');
-  const grid=el('div','theme-grid');
-  const nav=el('div','setting');
-  const search=el('input','we-search');
-  search.type='search'; search.placeholder='搜索标题或工坊 ID';
-  search.setAttribute('aria-label',search.placeholder);
-  const filters=el('div');
-  const thumbs=new Map();
-  let items=null, page=0, filter='all', busy=false, timer;
-  const send=(action,params={})=>sendHost({type:'workshop',access:updateAccess,action,...params});
-  const toggle=button('upload','Wallpaper Engine',()=>{
-    body.hidden=!body.hidden;
-    toggle.setAttribute('aria-expanded',String(!body.hidden));
-    if(!body.hidden && !items)refresh();
-  },icon('wallpaper',16),'Wallpaper Engine · 创意工坊');
-  const refresh=()=>{
-    status.textContent='正在扫描 Steam 库…';
-    thumbs.clear();
-    if(!send('scan'))status.textContent='Prism 未连接';
+// Workshop browser, local Windows extension. The daemon sends state codes and
+// file names only. Every label is chosen here so both languages stay complete.
+const FFMPEG_COMMAND='winget install --id Gyan.FFmpeg -e';
+const WORKSHOP_URL='https://steamcommunity.com/app/431960/workshop/';
+const WORKSHOP_PAGE=8;
+function workshopError(code,limit){
+  const known={
+    'stale':['这张壁纸已变更或被移除，请重新扫描','This wallpaper changed or was removed. Scan again.'],
+    'library-full':['本地副本已达 '+limit+' 张，请先在图库中移除一张','All '+limit+' local copies are in use. Remove one from the library first.'],
+    'disk-full':['磁盘空间不足，无法保存壁纸','Not enough disk space to save this wallpaper.'],
+    'ffmpeg-old':['当前 FFmpeg 不支持录制场景窗口，请升级到最新版','This FFmpeg build cannot record scene windows. Update to the latest version.'],
+    'engine-off':['请先启动 Wallpaper Engine，再导入场景','Start Wallpaper Engine before importing a scene.'],
+    'scene-window':['无法打开场景窗口，请确认 Wallpaper Engine 能正常播放这张壁纸','Could not open the scene window. Check that Wallpaper Engine can play it.'],
+    'scene-static':['录到的画面没有变化，请检查 Wallpaper Engine 是否已暂停','The recording did not move. Check whether Wallpaper Engine is paused.'],
+    'no-preview':['这个项目没有预览图，无法导入','This project has no preview image to import.'],
+    'unreadable':['无法读取这个视频文件','This video file cannot be read.'],
+    'too-long':['视频超过 33 分钟，请先裁剪','The video is longer than 33 minutes. Trim it first.'],
+    'too-large':['转换后仍超过 50 MB，无法导入','The converted video is still over 50 MB.'],
+    'timeout':['处理超时，请稍后重试','Processing timed out. Try again.'],
+    'offline':['未连接到 Prism 后台','Prism is not connected.'],
   };
-  const reload=button('chip','刷新',refresh);
-  const body=el('div','we-body',el('div','setting',search,reload),filters,status,grid,nav);
-  body.hidden=true;
-  root.append(toggle,body);
-  let request=0, pending;
-  function markPending(){
-    for(const tile of grid.querySelectorAll('.we-item')){
-      const active=busy&&tile.querySelector('.we-pic')?.dataset.we===pending?.id;
-      if(active){
-        tile.setAttribute('aria-busy','true');
-        tile.querySelector('small').textContent='正在应用…';
-      }else if(tile.hasAttribute('aria-busy')){
-        tile.removeAttribute('aria-busy');
-        tile.querySelector('small').textContent=tile.dataset.label;
-      }
-    }
+  return text(...(known[code]||['导入失败，请确认源文件完整后重试','Import failed. Check the source file and try again.']));
+}
+function workshopBrowser(ui){
+  const root=el('div','we-browser'), slot=el('div','we-slot'), grid=el('div','scene-grid'), pager=el('div','we-pager');
+  const search=el('input','we-search');
+  search.type='search'; search.dataset.focus='we-search'; search.spellcheck=false;
+  const status=el('div','we-status');
+  status.setAttribute('role','status');
+  const tools=el('div','we-tools'), filters=el('div'), guide=el('div','we-guide');
+  root.append(tools,filters,guide,status,slot);
+  const thumbs=new Map(), tiles=new Map();
+  let items=null, health={}, phase='idle', page=0, filter='all', request=0, pending=null, message=null, timer, late;
+  const send=(action,params={})=>sendHost({type:'workshop',access:updateAccess,action,...params});
+  const owned=x=>!!x.file && config.wallpaper.library.some(v=>v.file===x.file);
+  const current=x=>owned(x) && config.wallpaper.enabled && !config.wallpaper.scene && config.wallpaper.file===x.file;
+  const kinds=()=>({video:text('视频','Video'),scene:text('场景','Scene'),web:text('网页','Web')});
+  const glyphs={video:'play',scene:'layers',web:'globe'};
+
+  function refresh(){
+    clearTimeout(late);
+    message=null;
+    thumbs.clear();
+    phase=send('scan')?'scanning':'offline';
+    if(phase==='scanning')late=setTimeout(()=>{if(phase==='scanning'){phase='failed';draw();}},45000);
+    draw();
   }
   function apply(x){
-    if(busy&&pending===x)return;
-    pending=x;
-    busy=true; reload.disabled=true;
-    // Keep the current full-resolution background until the import commits.
-    // Thumbnails are gallery previews only, never a temporary wallpaper.
-    markPending();
-    status.textContent=x.mode==='web'?'正在启动独立网页渲染…':x.cached?'正在切换…':x.mode==='scene'?'正在生成 12 秒动画 · 可随时切换':x.mode==='video'?'正在处理视频 · 可随时切换':'正在导入静态预览图…';
-    if(!send('apply',{id:x.id,request:++request}))receive({error:'Prism 未连接'});
-  }
-  function draw(){
-    if(!items)return;
-    const q=search.value.trim().toLowerCase();
-    const hits=items.filter(x=>(filter==='all'||filter===x.type)&&(x.title.toLowerCase().includes(q)||x.id.includes(q)));
-    const pages=Math.max(1,Math.ceil(hits.length/6));
-    page=Math.min(page,pages-1);
-    filters.replaceChildren(segments('类型',[['all','全部'],['video','视频'],['scene','场景'],['web','网页']],filter,k=>{filter=k;page=0;draw()}));
-    if(!busy)status.textContent=items.length?hits.length+' 项 · 点击导入并应用':'未找到已下载的工坊壁纸';
-    grid.replaceChildren();
-    const ids=[];
-    for(const x of hits.slice(page*6,page*6+6)){
-      const label=x.mode==='web'?'网页 · 实时渲染':(x.cached?'已缓存 · ':'')+(x.mode==='scene'?'场景':x.mode==='video'?'视频':'仅静态预览');
-      const pic=el('img','we-pic');pic.alt='';pic.dataset.we=x.id;
-      if(thumbs.get(x.id))pic.src=thumbs.get(x.id);
-      else if(!thumbs.has(x.id))ids.push(x.id);
-      const b=button('theme-card we-item',x.title,()=>apply(x),pic,el('span','we-name',x.title),el('small','',label));
-      b.dataset.label=label;
-      b.title=x.title+' · '+x.id+' · '+label;grid.append(b);
-    }
-    if(busy)markPending();
-    const prev=button('chip','上一页',()=>{page--;draw()});
-    const next=button('chip','下一页',()=>{page++;draw()});
-    prev.disabled=!page;next.disabled=page>=pages-1;
-    nav.replaceChildren(prev,el('span','', (page+1)+' / '+pages),next);
-    clearTimeout(timer);
-    if(ids.length)timer=setTimeout(()=>send('thumbs',{ids}),150);
-  }
-  function receive(data){
-    if(data.webStatus){if(!busy)status.textContent=data.webStatus;return}
-    if(data.items){items=data.items;page=0;draw();return}
-    if(data.id){
-      const src=data.thumb?'data:image/jpeg;base64,'+data.thumb:'';
-      thumbs.set(data.id,src);
-      const pic=grid.querySelector('[data-we="'+CSS.escape(data.id)+'"]');
-      if(pic&&src)pic.src=src;
+    if(pending===x)return;
+    if(current(x)){
+      // Selecting a live page again restarts its renderer.
+      if(x.mode==='web')sendHost({type:'requestSync'});
       return;
     }
-    if(data.request!=null&&data.request!==request)return;
-    const live=data.done&&pending?.mode==='web';
-    if(data.done&&pending)pending.cached=true;
-    busy=false;pending=null;reload.disabled=false;draw();
-    status.textContent=data.error||(live?(doc.getElementById('codex-prism-wallpaper-layer')?.dataset.webState==='live'?WEB_LIVE_STATUS:'正在启动独立网页渲染…'):data.cached?'已切换壁纸':'已导入到本地图库');
-    ui.toast(status.textContent);
+    pending=x;message=null;
+    // Keep the current background until the import commits. Thumbnails are
+    // gallery previews only, never a temporary wallpaper.
+    if(!send('apply',{id:x.id,request:++request}))return settle({error:'offline'});
+    draw();
   }
-  search.oninput=()=>{page=0;draw()};
+  function cancel(){
+    send('cancel');
+    request++;pending=null;
+    message={tone:'info',label:text('已取消导入','Import cancelled')};
+    draw();
+  }
+  function settle(data){
+    const x=pending;
+    pending=null;
+    if(data.error==='ffmpeg-missing'){health={...health,ffmpeg:false};message=null;}
+    else if(data.error==='cancelled')message={tone:'info',label:text('已取消导入','Import cancelled')};
+    else if(data.error)message={tone:'error',label:workshopError(data.error,data.limit),
+      retry:data.error==='stale'?refresh:data.error==='library-full'||!x?null:()=>apply(x)};
+    else if(x){
+      if(data.file)x.file=data.file;
+      const live=doc.getElementById('codex-prism-wallpaper-layer')?.dataset.webState;
+      message={...(x.mode==='web'?webMessage(live==='live'?'live':'loading'):
+        {tone:'ok',label:text('已应用「','Applied “')+x.title+text('」','”')}),item:x};
+    }
+    draw();
+    if(!root.isConnected)ui.toast(message?.label||text('需要先安装 FFmpeg','FFmpeg is required'));
+  }
+  function webMessage(state){
+    return state==='live'?{tone:'ok',label:text('网页实时渲染中 · 4K · 静音','Rendering live · 4K · muted')}:
+      state==='loading'?{tone:'info',label:text('正在启动网页渲染，先显示静态图','Starting the web renderer. Showing a still for now.')}:
+      {tone:'error',label:text('网页未能渲染，已保留静态图','The page could not render. A still is shown instead.'),
+        retry:()=>sendHost({type:'requestSync'})};
+  }
+
+  function drawTools(){
+    const hint=text('搜索标题或工坊 ID','Search title or Workshop ID');
+    search.placeholder=hint;search.setAttribute('aria-label',hint);
+    const reload=action('reload',text('重新扫描','Scan again'),refresh);
+    reload.disabled=phase==='scanning'||!!pending;
+    // Leave the search field attached. Moving it would break an IME session.
+    if(!search.isConnected||!tools.contains(search))tools.replaceChildren(el('label','we-field',icon('search',15),search));
+    tools.querySelector('.icon-button')?.remove();
+    tools.append(reload);
+    const k=kinds();
+    filters.replaceChildren(segments(text('壁纸类型','Wallpaper type'),
+      [['all',text('全部','All')],['video',k.video],['scene',k.scene],['web',k.web]],filter,v=>{filter=v;page=0;message=null;draw();},'wide'));
+    filters.hidden=!items?.length;
+  }
+  function drawGuide(){
+    const missing=health.ffmpeg===false && items?.length;
+    guide.hidden=!missing;
+    if(!missing)return guide.replaceChildren();
+    const copy=action('copy',text('复制命令','Copy command'),async()=>{
+      try{await navigator.clipboard.writeText(FFMPEG_COMMAND);ui.toast(text('已复制，请粘贴到 PowerShell 运行','Copied. Paste it into PowerShell.'));}
+      catch{ui.toast(text('无法访问剪贴板，请手动选中命令复制','Clipboard unavailable. Select the command to copy it.'));}
+    });
+    const title=text('还差一步：安装 FFmpeg','One more step: install FFmpeg');
+    guide.replaceChildren(el('strong','',icon('alert',16),title),
+      note(text('导入新壁纸要靠它转码。在 PowerShell 运行下面的命令，装好后重新检测即可，不用重启。',
+        'New imports need it for conversion. Run this in PowerShell, then check again. No restart needed.')),
+      el('div','we-command',el('code','source',FFMPEG_COMMAND),copy),
+      button('chip',text('重新检测','Check again'),refresh,icon('reload',14),text('重新检测','Check again')));
+  }
+  function drawStatus(count){
+    let tone='info', label='', control=null, mark=null;
+    if(pending){
+      tone='busy';mark=el('i','we-spinner');
+      label=owned(pending)?text('正在切换…','Switching…'):
+        pending.mode==='scene'?text('正在录制 12 秒场景动画…','Recording a 12-second scene loop…'):
+        pending.mode==='video'?text('正在处理视频，较长的视频需要几分钟…','Processing video. Long ones can take a few minutes…'):
+        text('正在导入…','Importing…');
+      control=button('text-button',text('取消','Cancel'),cancel);
+    }else if(message){
+      ({tone,label}=message);
+      if(tone!=='info')mark=icon(tone==='ok'?'check':'alert',15);
+      if(message.retry)control=button('text-button',text('重试','Retry'),message.retry);
+    }else if(phase==='ready' && count){
+      label=filter==='scene' && health.engine===false
+        ?text('没有找到 Wallpaper Engine 程序，场景只能用静态图','Wallpaper Engine was not found. Scenes are limited to stills.')
+        :count+text(' 张壁纸，点击即可应用',count===1?' wallpaper. Select it to apply.':' wallpapers. Select one to apply.');
+    }
+    status.dataset.tone=tone;
+    status.replaceChildren(...[mark,label && el('span','',label),control].filter(Boolean));
+    status.hidden=!label;
+  }
+  function empty(name,title,detail,...controls){
+    return el('div','we-empty',icon(name,26),el('strong','',title),note(detail),controls.length>0 && el('div','wrap',...controls));
+  }
+  function drawEmpty(){
+    const again=()=>button('chip',text('重新扫描','Scan again'),refresh,icon('reload',14),text('重新扫描','Scan again'));
+    if(phase==='offline')return empty('alert',text('未连接到 Prism 后台','Prism is not connected'),
+      text('稍等片刻再试，或重新打开 Codex (Prism)。','Wait a moment and try again, or reopen Codex (Prism).'),again());
+    if(phase==='failed')return empty('alert',text('扫描没有完成','The scan did not finish'),
+      text('读取 Steam 库时出错，请确认磁盘已连接。','Reading the Steam library failed. Check that the drive is connected.'),again());
+    if(items.length)return empty('search',text('没有匹配的壁纸','No matching wallpapers'),
+      text('换个关键词，或查看全部类型。','Try another keyword or show every type.'),
+      button('chip',text('清除筛选','Clear filters'),()=>{search.value='';filter='all';page=0;draw();}));
+    if(health.steam===false)return empty('alert',text('没有找到 Steam','Steam was not found'),
+      text('请先安装 Steam 和 Wallpaper Engine，再回来扫描。','Install Steam and Wallpaper Engine, then scan again.'),again());
+    const link=el('a','chip primary',text('打开创意工坊','Open the Workshop'));
+    Object.assign(link,{href:WORKSHOP_URL,target:'_blank',rel:'noopener noreferrer'});
+    return empty('wallpaper',text('还没有下载壁纸','No wallpapers downloaded yet'),
+      text('在 Steam 创意工坊订阅喜欢的壁纸，等它下载完成后重新扫描。','Subscribe to wallpapers in the Steam Workshop, wait for the download, then scan again.'),link,again());
+  }
+  function paintThumb(x){
+    const pick=tiles.get(x.id), src=thumbs.get(x.id);
+    if(!pick)return;
+    pick.classList.toggle('we-loading',src===undefined);
+    pick.querySelector('.we-pic')?.remove();
+    if(src===undefined)return;
+    let pic;
+    if(src){
+      pic=el('img','we-pic');pic.alt='';pic.src=src;
+      pic.onerror=()=>{thumbs.set(x.id,'');paintThumb(x);};
+    }else pic=el('span','we-pic we-blank',icon(glyphs[x.type],24));
+    pick.prepend(pic);
+  }
+  function tileFor(x){
+    const on=current(x), have=owned(x), busy=pending===x, kind=kinds()[x.type];
+    const still=x.mode==='preview';
+    const detail=on?text('使用中','In use'):still?kind+text(' · 仅静态图',' · still only'):have?kind+text(' · 已导入',' · added'):kind;
+    // The type icon stays, so the narrow English tile can drop the word.
+    const badge=on?detail:still?text(detail,'Still only'):have?text(detail,'Added'):kind;
+    const pick=pressed(button('preview',x.title,()=>apply(x),
+      el('span','we-badge',icon(on?'check':glyphs[x.type],11),el('span','',badge)),el('span','scene-name',x.title),
+      busy && el('span','we-busy',el('i','we-spinner'))),on);
+    pick.dataset.focus='we/'+x.id;
+    pick.title=x.title+'\n'+detail+' · '+x.id;
+    pick.setAttribute('aria-description',detail);
+    if(busy)pick.setAttribute('aria-busy','true');
+    const tile=el('div','scene-tile we-item',pick);
+    if(have){
+      const favorites=config.wallpaper.favorites, fav=favorites.includes(x.file);
+      tile.append(pressed(action('heart',(fav?text('取消收藏 ','Unsave '):text('收藏 ','Save '))+x.title,()=>
+        patchConfig({wallpaper:{favorites:fav?favorites.filter(f=>f!==x.file):[x.file,...favorites]}})),fav));
+    }
+    tiles.set(x.id,pick);
+    paintThumb(x);
+    return tile;
+  }
+  function draw(){
+    const scope=root.getRootNode(), focus=root.contains(scope.activeElement) && scope.activeElement!==search ? scope.activeElement.dataset.focus : '';
+    // A result stops being true once another wallpaper is selected.
+    if(message?.item && !current(message.item))message=null;
+    drawTools();drawGuide();
+    tiles.clear();
+    const q=search.value.trim().toLowerCase();
+    const hits=(items||[]).filter(x=>(filter==='all'||filter===x.type)&&(x.title.toLowerCase().includes(q)||x.id.includes(q)));
+    const pages=Math.max(1,Math.ceil(hits.length/WORKSHOP_PAGE));
+    page=Math.min(page,pages-1);
+    drawStatus(hits.length);
+    clearTimeout(timer);
+    if(phase==='scanning' && !items){
+      grid.replaceChildren(...Array.from({length:6},()=>el('div','preview we-loading')));
+      grid.setAttribute('aria-hidden','true');
+      status.hidden=false;
+      status.replaceChildren(el('i','we-spinner'),text('正在扫描 Steam 库…','Scanning your Steam library…'));
+      slot.replaceChildren(grid);
+    }else if(['offline','failed'].includes(phase) || !hits.length)slot.replaceChildren(drawEmpty());
+    else{
+      const shown=hits.slice(page*WORKSHOP_PAGE,(page+1)*WORKSHOP_PAGE);
+      grid.removeAttribute('aria-hidden');
+      grid.replaceChildren(...shown.map(tileFor));
+      const step=(name,label,by)=>{const b=action(name,label,()=>{page+=by;draw();});b.disabled=page+by<0||page+by>=pages;return b;};
+      pager.replaceChildren(step('back',text('上一页','Previous page'),-1),el('span','metric',(page+1)+' / '+pages),step('arrow',text('下一页','Next page'),1));
+      slot.replaceChildren(grid,...(pages>1?[pager]:[]));
+      const ids=shown.filter(x=>!thumbs.has(x.id)).map(x=>x.id);
+      if(ids.length)timer=setTimeout(()=>{
+        send('thumbs',{ids});
+        // A dropped reply must not leave a tile shimmering forever.
+        timer=setTimeout(()=>{for(const x of shown)if(!thumbs.has(x.id)){thumbs.set(x.id,'');paintThumb(x);}},30000);
+      },120);
+    }
+    if(focus){
+      const target=[...root.querySelectorAll('[data-focus]')].find(n=>n.dataset.focus===focus);
+      (target && !target.disabled ? target : pager.querySelector('button:not(:disabled)')||search).focus({preventScroll:true});
+    }
+  }
+  function receive(data){
+    if(data.webStatus){
+      if(!pending && root.isConnected){message={...webMessage(data.webStatus),item:items?.find(current)};draw();}
+      return;
+    }
+    if(data.scanError||data.items){
+      clearTimeout(late);
+      if(data.items){items=data.items;health=data.health||{};page=0;}
+      phase=data.items?'ready':'failed';
+      return draw();
+    }
+    if(data.id){
+      const type=/^image\/(jpeg|png|gif|webp)$/.test(data.mime)?data.mime:'image/jpeg';
+      thumbs.set(data.id,data.thumb?'data:'+type+';base64,'+data.thumb:'');
+      const x=items?.find(v=>v.id===data.id);
+      if(x)paintThumb(x);
+      return;
+    }
+    if(data.request===request && pending)settle(data);
+  }
+  search.oninput=()=>{page=0;message=null;draw();};
   win.__prismWorkshop=receive;
-  lifetime.signal.addEventListener('abort',()=>{clearTimeout(timer);if(win.__prismWorkshop===receive)delete win.__prismWorkshop},{once:true});
-  return root;
+  lifetime.signal.addEventListener('abort',()=>{clearTimeout(timer);clearTimeout(late);if(win.__prismWorkshop===receive)delete win.__prismWorkshop},{once:true});
+  return {root,show(){if(phase==='idle')refresh();else draw();}};
 }
 function wallpaperView(ui) {
   const wp = config.wallpaper;
@@ -358,7 +518,7 @@ function wallpaperView(ui) {
   const items = [
     {key:catalogs.spectrum.file,name:text('极光流光','Prism Spectrum'),media:catalogs.spectrum,featured:true},
     ...catalogs.scenes.map((key,i)=>({key,name:names[i],scene:true})),
-    ...wp.library.map(m=>({key:m.file,name:webFiles[m.file]?m.name.replace(/ · (预览|网页)$/,'')+' · 网页实时':m.name,media:m})),
+    ...wp.library.map(m=>({key:m.file,name:webFiles[m.file]?m.name.replace(/ · (预览|网页)$/,'')+text(' · 网页实时',' · live page'):m.name,media:m})),
   ];
   const filters = [['all',text('精选','Scenes')],['local',text('本地','Local')],['favorites',text('收藏','Saved')],['recent',text('最近','Recent')]];
   const tabs = segments(text('图库','Gallery'),filters,ui.filter,v=>{ui.filter=v;ui.refresh();},'wide');
@@ -410,8 +570,21 @@ function wallpaperView(ui) {
   const empty = ui.filter==='local' ? text('可导入 25 MB 内的图片或 50 MB 内的视频。','Images up to 25 MB or videos up to 50 MB.') :
     ui.filter==='favorites' ? text('点击缩略图上的心形即可收藏。','Select a heart to save a wallpaper.') : text('用过的壁纸会出现在这里。','Recently used wallpapers appear here.');
   const fit=text('填充方式','Fit'),pos=text('对齐','Align'),pause=text('失焦时暂停动态壁纸','Pause live wallpapers on blur');
+  const shop=ui.source==='workshop';
+  const sources=el('div','we-sources');
+  sources.setAttribute('role','group');
+  sources.setAttribute('aria-label',text('壁纸来源','Wallpaper source'));
+  for(const [key,glyph,label,detail] of [['library','wallpaper',text('图库','Library'),text('内置与已导入','Built-in & added')],
+    ['workshop','layers',text('创意工坊','Workshop'),'Wallpaper Engine']]){
+    sources.append(pressed(button('we-source',label,()=>{ui.source=key;ui.refresh();},icon(glyph,17),
+      el('span','',el('strong','',label),el('small','',detail))),shop===(key==='workshop')));
+  }
+  if(shop)ui.workshop??=workshopBrowser(ui);
+  // Draw after the browser is attached so it can restore keyboard focus.
+  if(shop)queueMicrotask(()=>{if(!disposed && ui.workshop.root.isConnected)ui.workshop.show();});
   return [
-    el('section','themes',heading(text('壁纸画廊','Wallpapers'),power),ui.workshop??=workshopBrowser(ui),tabs,list.length?tiles:note(empty),upload),
+    el('section','themes',heading(text('壁纸画廊','Wallpapers'),power),sources,
+      ...(shop?[ui.workshop.root]:[tabs,list.length?tiles:note(empty),upload])),
     card(heading(text('光学调节','Optics')),
       ...[['dim',text('底色遮罩','Tint'),90],['blur',text('景深模糊','Blur'),24],['panelAlpha',text('面板浓度','Panels'),100],['bubbleAlpha',text('气泡浓度','Bubbles'),100],['convOverlay',text('对话蒙版','Chat mask'),85]].map(([key,label,max])=>slider(label,key,max,'wallpaper',key==='blur'?'px':'%'))),
     card(line(fit,segments(fit,[['cover',text('铺满','Cover')],['contain',text('完整','Contain')]],wp.fit,v=>update({fit:v}))),

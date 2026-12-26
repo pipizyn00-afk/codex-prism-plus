@@ -4114,3 +4114,120 @@ test('home heatmap sits above the project rail with clearance for pets and never
     assert.ok(Math.abs(result.left)<1 && Math.abs(result.right)<1 && result.duplicates===1,JSON.stringify(result));
   }
 });
+
+const shopFiles=['a','b'].map(c=>'workshop-wallpaper-'+c.repeat(24)+'.mp4');
+const shopLibrary=shopFiles.map(file=>({file,name:file,mime:'video/mp4',kind:'video'}));
+async function openShop(t,settings={}){
+  const page=await fixture(t,{language:'zh-CN',motionLevel:'off',...settings,
+    wallpaper:{enabled:true,library:shopLibrary,file:shopFiles[0],mime:'video/mp4',kind:'video',...settings.wallpaper}});
+  page.setDefaultTimeout(4000);
+  await page.evaluate(()=>{window.hostCalls=[];window.__codexPrismHostCall=x=>{window.hostCalls.push(JSON.parse(x));};});
+  await page.keyboard.press('Alt+Shift+p');
+  await page.locator('[data-tab=wallpaper]').click();
+  await page.locator('.we-source').nth(1).click();
+  await page.locator('.we-spinner').waitFor();
+  const post=data=>page.evaluate(d=>window.__prismWorkshop(d),data);
+  const last=action=>page.evaluate(a=>window.hostCalls.findLast(c=>c.action===a),action);
+  return {page,post,last};
+}
+const shopItems=Array.from({length:10},(_,i)=>({id:String(i+1),title:'Wallpaper '+(i+1),type:['video','scene','web'][i%3],
+  mode:['video','scene','web'][i%3],file:shopFiles[i]||''}));
+const shopReady={steam:true,engine:true,ffmpeg:true};
+
+test('Workshop tiles mark the current wallpaper, load previews and share favorites with the gallery',async t=>{
+  const {page,post,last}=await openShop(t);
+  await post({items:shopItems,health:shopReady});
+  const tile=id=>page.locator('[data-focus="we/'+id+'"]');
+  assert.equal(await page.locator('.we-item').count(),8);
+  assert.equal(await tile(1).getAttribute('aria-pressed'),'true');
+  assert.match(await tile(1).innerText(),/使用中/);
+  assert.match(await tile(2).innerText(),/场景 · 已导入/);
+  assert.equal(await page.locator('.we-item .icon-button').count(),2);
+  await page.waitForFunction(()=>window.hostCalls.some(c=>c.action==='thumbs'));
+  assert.equal((await last('thumbs')).ids.length,8);
+  const pixel='R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  await post({id:'3',thumb:pixel,mime:'image/gif'});
+  await post({id:'4',thumb:''});
+  assert.ok((await tile(3).locator('img').getAttribute('src')).startsWith('data:image/gif'));
+  // A missing preview shows a type icon, never the browser's broken image frame.
+  assert.equal(await tile(4).locator('img').count(),0);
+  assert.equal(await tile(4).locator('.we-blank').count(),1);
+  await page.getByRole('button',{name:'收藏 Wallpaper 2'}).click();
+  assert.deepEqual(await page.evaluate(()=>window.hostCalls.findLast(c=>c.type==='patchConfig').patch.wallpaper.favorites),[shopFiles[1]]);
+  await page.getByRole('button',{name:'下一页'}).click();
+  assert.equal(await page.locator('.we-item').count(),2);
+  await page.locator('.we-search').fill('Wallpaper 10');
+  assert.equal(await page.locator('.we-item').count(),1);
+  await page.locator('.we-search').fill('nothing');
+  assert.match(await page.locator('.we-empty').innerText(),/没有匹配的壁纸/);
+  assert.equal(await page.locator('.we-status').isVisible(),false);
+  await page.getByRole('button',{name:'清除筛选'}).click();
+  assert.equal(await page.locator('.we-item').count(),8);
+  await page.locator('.we-source').first().click();
+  assert.equal(await page.locator('.we-browser').count(),0);
+  assert.ok(await page.locator('.featured-video').isVisible());
+});
+
+test('Workshop import can be cancelled, ignores stale replies and offers a retry',async t=>{
+  const {page,post,last}=await openShop(t);
+  await post({items:shopItems,health:shopReady});
+  const status=page.locator('.we-status');
+  const pick=async id=>{await page.locator('[data-focus="we/'+id+'"]').click();return (await last('apply')).request;};
+  const first=await pick(4);
+  assert.equal(await page.locator('[aria-busy=true]').count(),1);
+  await page.getByRole('button',{name:'取消',exact:true}).click();
+  assert.equal((await last('cancel')).type,'workshop');
+  await post({request:first,error:'failed'});
+  assert.match(await status.innerText(),/已取消导入/);
+  const second=await pick(5);
+  assert.ok(second>first);
+  await post({request:second,error:'engine-off'});
+  assert.equal(await status.getAttribute('data-tone'),'error');
+  assert.match(await status.innerText(),/请先启动 Wallpaper Engine/);
+  await page.getByRole('button',{name:'重试'}).click();
+  const third=(await last('apply')).request;
+  assert.ok(third>second);
+  assert.equal((await last('apply')).id,'5');
+  await post({request:third,error:'library-full',limit:512});
+  assert.match(await status.innerText(),/512/);
+  // The host delivers the new settings before it confirms the import.
+  await pick(2);
+  await page.evaluate(cfg=>window.__codexPrismApplyHostState(cfg,false),normalizeConfig({language:'zh-CN',motionLevel:'off',
+    mascot:{enabled:false},wallpaper:{enabled:true,library:shopLibrary,file:shopFiles[1],mime:'video/mp4',kind:'video'}}));
+  await post({request:(await last('apply')).request,done:true,file:shopFiles[1]});
+  assert.equal(await status.getAttribute('data-tone'),'ok');
+  assert.equal(await page.locator('[data-focus="we/2"]').getAttribute('aria-pressed'),'true');
+});
+
+test('Workshop explains missing FFmpeg, Steam, downloads and a failed scan in both languages',async t=>{
+  const {page,post,last}=await openShop(t);
+  const root=page.locator('.we-browser');
+  await post({scanError:true});
+  assert.match(await root.innerText(),/扫描没有完成/);
+  const scans=()=>page.evaluate(()=>window.hostCalls.filter(c=>c.action==='scan').length);
+  const before=await scans();
+  await page.locator('.we-empty').getByRole('button',{name:'重新扫描'}).click();
+  assert.equal(await scans(),before+1);
+  await post({items:[],health:{steam:false}});
+  assert.match(await root.innerText(),/没有找到 Steam/);
+  await post({items:[],health:{steam:true}});
+  assert.match(await root.innerText(),/还没有下载壁纸/);
+  await post({items:shopItems,health:{...shopReady,ffmpeg:false}});
+  assert.match(await page.locator('.we-guide').innerText(),/winget install --id Gyan\.FFmpeg/);
+  await post({items:shopItems,health:shopReady});
+  assert.equal(await page.locator('.we-guide').isVisible(),false);
+  await page.locator('[data-focus="we/4"]').click();
+  await post({request:(await last('apply')).request,error:'ffmpeg-missing'});
+  assert.equal(await page.locator('.we-guide').isVisible(),true);
+
+  const english=await openShop(t,{language:'en',dockWidth:380});
+  await english.post({items:shopItems.map(x=>({...x})),health:{...shopReady,ffmpeg:false}});
+  const seen=await english.page.locator('#prism-panel').evaluate(panel=>panel.innerText+
+    [...panel.querySelectorAll('[aria-label],[title],[placeholder]')].map(n=>[n.ariaLabel,n.title,n.placeholder]).join());
+  assert.doesNotMatch(seen,/[\u4e00-\u9fff]/);
+  const clash=await english.page.locator('.we-item').nth(1).evaluate(n=>
+    n.querySelector('.we-badge').getBoundingClientRect().right-n.querySelector('.icon-button').getBoundingClientRect().left);
+  assert.ok(clash<=0,String(clash));
+  // The interface keeps every badge readable at the narrowest dock width.
+  assert.equal(await english.page.locator('.we-badge span').evaluateAll(all=>all.filter(n=>n.scrollWidth>n.clientWidth).length),0);
+});

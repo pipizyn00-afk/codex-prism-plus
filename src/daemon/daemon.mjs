@@ -6,7 +6,7 @@
  * Licensed under GPL-3.0-only
  */
 import { recovery } from './update-recovery.mjs';
-import { scan, thumbnail, prepare, workshopIndex } from './workshop.mjs';
+import { scan, tilePreview, prepare, workshopIndex, fail, failureReason } from './workshop.mjs';
 import {createWebSession} from './web-session.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -202,7 +202,7 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
       if(id)webFiles[v.file]=id;
     }
     const webId=mKey&&webFiles[cfg.wallpaper.file];
-    if(webId&&(!catalog.has(webId)||forceMedia))catalog=scan();
+    if(webId&&(!catalog.has(webId)||forceMedia))catalog=(await scan()).catalog;
     const webItem=webId&&catalog.get(webId)?.mode==='web'?catalog.get(webId):null;
     const payloadCfg = { ...cfg, _revision: rev, _mediaKey:mKey, _webFiles:webFiles, _webActive:webItem?.id||'' };
     if (forceMedia || entry.libraryKey !== libraryKey) payloadCfg._thumbs = readPreviews(cfg.wallpaper, homeDir);
@@ -228,30 +228,42 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
     }
   }
 
-  let catalog=new Map(), job;
+  let catalog=new Map(), job, jobOwner;
   const index=workshopIndex(paths,homeDir);
   const web=createWebSession(line=>appendLog(line,homeDir));
   async function workshop(entry,msg){
     const reply=data=>entry.session.evaluate('window.__prismWorkshop?.('+JSON.stringify(data)+');true').catch(()=>{});
     if(msg.action==='scan'){
-      catalog=scan();
-      const wp=readConfig(homeDir).wallpaper;
-      await index.migrate(catalog,wp);
-      return reply({items:[...catalog.values()].map(x=>({id:x.id,type:x.type,title:x.title,mode:x.mode,cached:!!index.lookup(x,wp)}))});
+      try{
+        const found=await scan();
+        catalog=found.catalog;
+        await index.migrate(catalog,readConfig(homeDir).wallpaper).catch(()=>{});
+        const wp=readConfig(homeDir).wallpaper;
+        return reply({health:found.health,items:[...catalog.values()].map(x=>
+          ({id:x.id,type:x.type,title:x.title,mode:x.mode,file:index.lookup(x,wp)?.file||''}))});
+      }catch(err){
+        appendLog('Workshop scan failed: '+(err?.code||err?.name||'Error'),homeDir);
+        return reply({scanError:true});
+      }
     }
     if(msg.action==='thumbs' && Array.isArray(msg.ids)){
-      const ids=msg.ids.slice(0,6);
+      const ids=msg.ids.slice(0,8);
       entry.wePage=ids;
       for(let i=0;i<ids.length && entry.wePage===ids;i+=2){
         await Promise.all(ids.slice(i,i+2).map(async id=>{
-          if(catalog.has(id))await reply({id,thumb:await thumbnail(catalog.get(id))});
+          if(catalog.has(id))await reply({id,...await tilePreview(catalog.get(id))});
         }));
       }
       return;
     }
+    if(msg.action==='cancel'){
+      if(jobOwner===entry)job?.abort();
+      return;
+    }
     if(msg.action!=='apply')return;
-    if(!catalog.has(msg.id))return reply({request:msg.request,error:'壁纸已变更，请刷新工坊列表'});
+    if(!catalog.has(msg.id))return reply({request:msg.request,error:'stale'});
     job?.abort();
+    jobOwner=entry;
     const task=job=new AbortController();
     const finish=data=>reply({...data,request:msg.request});
     try{
@@ -261,16 +273,16 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
         const next=updateConfigPatch({enabled:true,wallpaper:{...hit,scene:'',enabled:true,recent:[hit.file,...wp.recent]}},homeDir);
         configRev=computeConfigRev(next);
         await broadcastState(next);
-        return finish({done:true,cached:true});
+        return finish({done:true,cached:true,file:hit.file});
       }
       const isWeb=catalog.get(msg.id).mode==='web';
       const bucket=isWeb?'web':'workshop';
       const existingWeb=isWeb&&wp.library.some(v=>v.file==='web-wallpaper-'+msg.id+'.jpg');
-      if(!existingWeb&&wp.library.filter(v=>galleryKind(v.file)===bucket).length>=galleryLimits[bucket])throw Error('library-full');
+      if(!existingWeb&&wp.library.filter(v=>galleryKind(v.file)===bucket).length>=galleryLimits[bucket])throw fail('library-full');
       await new Promise(r=>setTimeout(r,isWeb?40:350));
       task.signal.throwIfAborted();
-      const item=scan().get(msg.id);
-      if(!item||item.mode!==catalog.get(msg.id)?.mode)throw Error('壁纸已变更，请刷新');
+      const item=(await scan()).catalog.get(msg.id);
+      if(!item||item.mode!==catalog.get(msg.id)?.mode)throw fail('stale');
       const data=await prepare(item,paths.wallpapersDir,task.signal);
       task.signal.throwIfAborted();
       if(stopping||entry.session.closed)return;
@@ -278,11 +290,12 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
       index.remember(item,saved.fileName);
       configRev=computeConfigRev(saved.config);
       await broadcastState(saved.config,{forceMedia:true});
-      await finish({done:true});
+      await finish({done:true,file:saved.fileName});
     }catch(e){
-      const webItem=catalog.get(msg.id)?.mode==='web';
-      const full=webItem?'网页壁纸已达 '+galleryLimits.web+' 张，请先移除一个网页副本':'工坊壁纸已达 '+galleryLimits.workshop+' 张，请先移除一个工坊副本';
-      await finish({error:task.signal.aborted?'已取消上一次导入':e.message==='library-full'?full:e.code==='ENOSPC'?'磁盘空间不足，无法保存壁纸':/^[\u4e00-\u9fff]/.test(e.message)?e.message:'导入失败，请检查源文件、FFmpeg 和 Wallpaper Engine'});
+      if(task.signal.aborted)return finish({error:'cancelled'});
+      const reason=failureReason(e);
+      appendLog('Workshop import failed: '+reason+(e?.code?' ('+e.code+')':''),homeDir);
+      await finish({error:reason,limit:galleryLimits[catalog.get(msg.id)?.mode==='web'?'web':'workshop']});
     }finally{if(job===task)job=null;}
   }
   function handleBindingPayload(entry, rawPayload) {

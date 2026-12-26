@@ -369,7 +369,7 @@ function boot() {
         dock.mediaError('spectrum');
       } else dock.synced(includesMedia);
       if(includesMedia&&config.enabled&&wp.enabled&&!wp.scene&&webFiles[wp.file]&&!webActive)
-        dock.toast('原网页壁纸不可用，已显示本地预览');
+        dock.toast(text('原网页壁纸不可用，已显示本地预览','The original web wallpaper is unavailable. Showing the saved still.'));
       return true;
     };
     win.__codexPrismMediaError = reason => dock.mediaError(reason);

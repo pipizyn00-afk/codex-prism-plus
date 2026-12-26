@@ -34,7 +34,7 @@ function mountPrismDock() {
   shadow.append(el('style','',DOCK_CSS),opener,panel,upload);
   doc.body.append(host);
   const ui = {
-    filter:'all',busy:false,toast,hide,ask,refresh:()=>render(true),
+    filter:'all',source:'library',busy:false,toast,hide,ask,refresh:()=>render(true),
     update:{phase:'idle',current:UI_VERSION,bytes:0},requestUpdate,repairIcon,
     pick:()=>upload.click(),
     loading() {

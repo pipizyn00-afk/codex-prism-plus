@@ -9,7 +9,6 @@
   const ALLOWED_VIDEO_TYPES = new Set(['video/mp4', 'video/webm']);
   const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
   const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
-  const WEB_LIVE_STATUS = '网页实时渲染中 · 4K · 静音';
 
   function mountWallpaperEngine({ doc = document, win = window } = {}) {
     let layer = null;
@@ -33,8 +32,8 @@
     function fallback(){
       endWeb();colors?.apply(mediaEl);
       layer?.setAttribute('data-web-state','preview');
-      dock?.toast('网页渲染未就绪，已保留静态预览','重试',()=>sendHost({type:'requestSync'}));
-      win.__prismWorkshop?.({webStatus:'预览模式 · 重新选择可重试'});
+      dock?.toast(text('网页未能渲染，已保留静态图','The page could not render. A still is shown instead.'),text('重试','Retry'),()=>sendHost({type:'requestSync'}));
+      win.__prismWorkshop?.({webStatus:'preview'});
       return -1;
     }
     function webFrame(file,packet){
@@ -66,7 +65,7 @@
                     mediaEl.hidden=true;
                     layer.dataset.webState='live';
                     colors?.apply(output);
-                    win.__prismWorkshop?.({webStatus:WEB_LIVE_STATUS});
+                    win.__prismWorkshop?.({webStatus:'live'});
                   }
                 }finally{frame.close()}
               },
