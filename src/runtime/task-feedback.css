@@ -29,11 +29,11 @@
   & .cp-status-glyph {display:flex;gap:2px;align-items:center;justify-content:center;flex:none;
     width:20px;height:20px;color:var(--signal);font-size:13px;font-weight:750}
   & .cp-status-glyph i {display:block;width:2px;height:14px;border-radius:2px;background:currentColor;
-    animation:cp-audio 940ms ease-in-out infinite alternate;transform-origin:50% 50%}
-  & .cp-status-glyph i:nth-child(1) {height:7px;animation-delay:-.33s}
-  & .cp-status-glyph i:nth-child(2) {height:12px;animation-delay:-.78s}
+    animation:cp-audio 960ms steps(6) infinite alternate;transform-origin:50% 50%}
+  & .cp-status-glyph i:nth-child(1) {height:7px;animation-delay:-.32s}
+  & .cp-status-glyph i:nth-child(2) {height:12px;animation-delay:-.8s}
   & .cp-status-glyph i:nth-child(4) {height:11px;animation-delay:-.48s}
-  & .cp-status-glyph i:nth-child(5) {height:6px;animation-delay:-.18s}
+  & .cp-status-glyph i:nth-child(5) {height:6px;animation-delay:-.16s}
   &[data-still] i {animation:none}
   & .cp-status-meta {display:flex;gap:8px;font-size:11px;color:color-mix(in srgb,var(--cp-ink) 78%,transparent)}
   & .cp-status-meta:empty, &[data-compact] .cp-status-meta {display:none}
@@ -42,8 +42,11 @@
   & .cp-status-clock {color:var(--signal);padding-left:9px;border-left:1px solid var(--cp-line);
     font:500 11.5px/1.15 Consolas,monospace;font-variant-numeric:tabular-nums}
 }
-/* Visible progress stays live on blur. Hidden windows drop the island. */
-@keyframes cp-audio {0%{transform:scaleY(.4)}45%{transform:scaleY(1)}100%{transform:scaleY(.56)}}
+/* Every bar moves on the same 80 ms tick, so the window is redrawn about 12
+   times a second instead of on each display frame. Keep delays multiples of 80 ms.
+   On blur the bars hold while text and clock stay live. Hidden windows drop the island. */
+html[data-codex-prism-win-blur] #codex-prism-task-island .cp-status-glyph i {animation-play-state:paused}
+@keyframes cp-audio {0%{transform:scaleY(.4)}50%{transform:scaleY(1)}100%{transform:scaleY(.56)}}
 html:has([role="dialog"][aria-modal="true"]:not([hidden])) #codex-prism-task-island {visibility:hidden}
 @media(prefers-reduced-motion:reduce){#codex-prism-task-island .cp-status-glyph i {animation:none}}
 /* No size containment or content hiding on the host's virtualized rows. */

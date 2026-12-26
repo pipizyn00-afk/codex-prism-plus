@@ -2178,7 +2178,7 @@ test('task status responds to approval and failure while scrolling continuously'
   assert.equal(await page.locator('#codex-prism-task-island').getAttribute('data-phase'),'error');
 });
 
-test('a visible task stays animated on blur while reduced motion and hidden windows stay quiet',async t=>{
+test('a task on blur holds its bars but keeps its clock, and reduced motion and hidden windows stay quiet',async t=>{
   const page=await fixture(t,{...workSettings,blurSaver:true});
   await taskStart(page);
   await untilTask(page,'editing');
@@ -2188,11 +2188,24 @@ test('a visible task stays animated on blur while reduced motion and hidden wind
   });
   assert.equal(await page.locator('html').getAttribute('data-codex-prism-win-blur'),'1');
   const bar=page.locator('.cp-status-glyph i').first();
-  assert.equal(await bar.evaluate(n=>getComputedStyle(n).animationPlayState),'running');
   const time=()=>bar.evaluate(n=>n.getAnimations()[0]?.currentTime);
-  const first=await time();
+  assert.equal(await bar.evaluate(n=>getComputedStyle(n).animationPlayState),'paused');
+  const first=await time(), seconds=await secondsInChip(page);
+  await page.waitForTimeout(1300);
+  assert.equal(await time(),first);
+  assert.ok(await secondsInChip(page)>seconds);
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>true});
+    window.dispatchEvent(new Event('focus'));
+  });
   await page.waitForTimeout(260);
   assert.ok(await time()>first);
+  // Bars that step at different moments would each cause their own redraw.
+  const ticks=await page.locator('.cp-status-glyph i').evaluateAll(all=>all.map(n=>{
+    const {delay,duration}=n.getAnimations()[0].effect.getTiming();
+    return [delay%80,duration/12];
+  }));
+  assert.ok(ticks.length===5 && ticks.every(([rest,tick])=>Math.abs(rest)<.01 && tick===80),JSON.stringify(ticks));
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.waitForSelector('#codex-prism-task-island[data-still]');
   assert.equal(await bar.evaluate(n=>n.getAnimations().length),0);

@@ -9,9 +9,9 @@
 - **对话**　展开的项目对话列表可以收起，已发送的消息可以按原文重新发送。
 - **更新源**　面板只检查本仓库的正式版，不再安装上游界面包，避免覆盖本分支的功能。
 - **用量热力图**　修复刚打开窗口或切换记录窗口时漏记用量的问题。
-- **启动与卡顿**　Codex 忙碌时保持连接，不再断开后重新注入界面、重发壁纸。界面先显示，壁纸随后加载。每次启动 Codex 只核对一次端口归属。修复开启壁纸后，每输出一段文字都重算整个对话样式的问题。
+- **启动与卡顿**　Codex 忙碌时保持连接，不再断开后重新注入界面、重发壁纸。界面先显示，壁纸随后加载。每次启动 Codex 只核对一次端口归属。修复开启壁纸后，每输出一段文字都重算整个对话样式的问题。任务岛的音波条降到每秒约 12 次刷新，切换窗口时暂停，任务文字和计时照常更新。
 
-Unofficial fork of upstream v0.3.9 with its own version numbers. Adds the Workshop browser, scene, video and Web wallpaper import, collapsible project chats and resend. Updates now come from this repository only. The usage heatmap no longer misses tokens reported before its write lock is ready. A busy Codex window keeps its connection, UI and wallpaper instead of receiving everything again. Streaming with a wallpaper no longer restyles the whole conversation.
+Unofficial fork of upstream v0.3.9 with its own version numbers. Adds the Workshop browser, scene, video and Web wallpaper import, collapsible project chats and resend. Updates now come from this repository only. The usage heatmap no longer misses tokens reported before its write lock is ready. A busy Codex window keeps its connection, UI and wallpaper instead of receiving everything again. Streaming with a wallpaper no longer restyles the whole conversation. The task bars update about 12 times a second and hold when the window loses focus.
 
 ## [v0.3.9](https://github.com/XiGuaOhh/codex-prism/releases/tag/v0.3.9) · 2026-12-20
 
