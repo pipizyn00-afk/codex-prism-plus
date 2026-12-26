@@ -612,6 +612,11 @@ function mountTokenCalendar(){
   }
   let prefs=readPrefs(),days=prefs.enabled?readDays():{},box,area,root,dirty=false,saveTimer,clock;
   const cursors=new Map();
+  // Reports seen while no writer has confirmed them: during startup, or while
+  // the write lock moves to this window. Holds digests, never thread IDs.
+  let waiting=[];
+  const acked=new Map();
+  function forget(){cursors.clear();acked.clear();waiting=[];}
   const warn=()=>dock?.toast(text('本机存储不可用，未能保存用量。','Local storage unavailable. Usage could not be saved.'));
   const active=()=>prefs.enabled && config.enabled && !disposed;
   function save(){
@@ -637,7 +642,7 @@ function mountTokenCalendar(){
   function sync(){
     const next=readPrefs();
     if(next.revision!==prefs.revision || next.enabled!==prefs.enabled){
-      clearTimeout(saveTimer);saveTimer=0;dirty=false;cursors.clear();
+      clearTimeout(saveTimer);saveTimer=0;dirty=false;forget();
       days=next.enabled?readDays():{};
     }
     prefs=next;
@@ -668,13 +673,27 @@ function mountTokenCalendar(){
     cursors.delete(owner);
     cursors.set(owner,{total,day:delta?day:prev?.day});
     if(cursors.size>512)cursors.delete(cursors.keys().next().value);
-    if(!delta || !writer)return;
+    if(!delta)return;
+    const entry={owner,total,day,delta,visit:Number(prev?.day!==day)};
+    if(writer)book(entry);
+    else if(!(acked.get(owner)>=total)){
+      waiting.push(entry);
+      if(waiting.length>512)waiting.shift();
+    }
+  }
+  function book({day,delta,visit}){
     const [used,visits]=days[day]||[0,0];
     if(!count(used+delta))return;
-    days[day]=[used+delta,visits+Number(prev?.day!==day)];
+    days[day]=[used+delta,visits+visit];
     dirty=true;
     if(!saveTimer)saveTimer=setTimeout(save,250);
     render();
+  }
+  function confirmed(owner,total){
+    acked.delete(owner);
+    acked.set(owner,total);
+    if(acked.size>512)acked.delete(acked.keys().next().value);
+    waiting=waiting.filter(x=>x.owner!==owner || x.total>total);
   }
   // Only one window writes. Mirrors retain the same in-memory high-water
   // marks so the next writer can take over when a window closes. No thread
@@ -683,7 +702,7 @@ function mountTokenCalendar(){
   function disconnect(){
     save();
     lease?.abort();release?.();bus?.close();
-    lease=release=bus=null;writer=false;cursors.clear();
+    lease=release=bus=null;writer=false;forget();
   }
   function connect(){
     if(!active()){if(lease)disconnect();return;}
@@ -696,18 +715,33 @@ function mountTokenCalendar(){
       bus=new win.BroadcastChannel(name);
       bus.onmessage=({data})=>{
         if(!active() || signal.aborted || !data || data.revision!==prefs.revision ||
-           typeof data.owner!=='string' || !/^[0-9a-f]{32}$/.test(data.owner) ||
-           !count(data.total) || !(data.last===null || count(data.last)))return;
+           typeof data.owner!=='string' || !/^[0-9a-f]{32}$/.test(data.owner))return;
+        if(count(data.ack)){if(!writer)confirmed(data.owner,data.ack);return;}
+        if(!count(data.total) || !(data.last===null || count(data.last)))return;
         record(data.owner,data.total,data.last);
+        acknowledge(data.owner);
       };
     }catch{}
-    const fallback=()=>{if(!signal.aborted)writer=location.pathname==='/index.html';};
+    const grant=()=>{
+      writer=true;
+      const late=waiting;
+      waiting=[];
+      late.forEach(book);
+      for(const owner of new Set(late.map(x=>x.owner)))acknowledge(owner);
+    };
+    const fallback=()=>{if(!signal.aborted && location.pathname==='/index.html')grant();};
     if(!win.navigator.locks || !bus){fallback();return;}
     win.navigator.locks.request(name,{signal},()=>{
       if(signal.aborted)return;
-      days=readDays();writer=true;render();
+      days=readDays();grant();render();
       return new Promise(done=>{release=done;});
     }).catch(fallback);
+  }
+  // Also answer duplicates. A window that joined late has not seen the first
+  // confirmation and would otherwise count the same report after a handover.
+  function acknowledge(owner){
+    const total=cursors.get(owner)?.total;
+    if(writer && bus && count(total))bus.postMessage({owner,ack:total,revision:prefs.revision});
   }
   function publish(id,total,last){
     if(!bus || !win.crypto?.subtle){if(writer)record(id,total,last);return;}
@@ -720,6 +754,7 @@ function mountTokenCalendar(){
       const owner=Array.from(new Uint8Array(hash,0,16),n=>n.toString(16).padStart(2,'0')).join('');
       bus.postMessage({owner,total,last,revision});
       record(owner,total,last);
+      acknowledge(owner);
     }).catch(()=>{});
   }
   function report(e){

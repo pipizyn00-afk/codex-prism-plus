@@ -4040,6 +4040,34 @@ test('heatmap merges overlapping and detached-only reports exactly once and clea
   assert.equal(await b.evaluate(()=>localStorage.getItem('codex-prism:heat-days-v1')),null);
 });
 
+test('heatmap keeps usage that arrives before the write lock and never repeats it after a handover',async t=>{
+  const open=await taskWindows(t,heatHome);
+  const a=await open('index');
+  await a.evaluate(()=>{
+    const request=navigator.locks.request.bind(navigator.locks);
+    navigator.locks.request=async(...args)=>{await new Promise(r=>{window.grantLock=r;});return request(...args);};
+  });
+  await enableHeat(a);
+  await heatWait(a,0);
+  await heatReport(a,'early',500,50);
+  await heatReport(a,'early',540,40);
+  await a.waitForTimeout(150);
+  assert.equal(await a.locator(heatPanel+' [data-total]').getAttribute('data-total'),'0');
+  await a.evaluate(()=>window.grantLock());
+  await heatWait(a,90);
+  assert.equal(await a.locator(heatPanel+' [data-sessions]').textContent(),'1');
+  // This window opens later and receives a report the writer already counted.
+  const b=await open('detached-window');
+  await heatWait(b,90);
+  await heatReport(b,'early',540,40);
+  await b.waitForTimeout(300);
+  await a.close();
+  await heatReport(b,'early',550,10);
+  await heatWait(b,100);
+  await b.waitForTimeout(400);
+  assert.equal(await b.locator(heatPanel+' [data-total]').getAttribute('data-total'),'100');
+});
+
 test('home heatmap filters by local calendar days and shows exact accessible tooltips at narrow widths',async t=>{
   const open=await taskWindows(t,heatHome),p=await open('index');
   const setDate=(month,day)=>p.clock.setFixedTime(new Date(2026,month-1,day,12));
