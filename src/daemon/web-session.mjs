@@ -45,7 +45,10 @@ export function createWebSession(log=()=>{}){
           if(current.paused.delete(entry))current.key=true;
           return rate;
         }
-      }catch{}
+      }catch(e){
+        // A busy window still shows its last frame. Poll until it answers.
+        if(e?.timeout&&!entry.session.closed){current.paused.set(entry,Date.now()+400);return 0}
+      }
       current.targets.delete(entry);return -1;
     }));
     return Math.max(-1,...results);

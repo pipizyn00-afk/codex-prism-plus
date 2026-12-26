@@ -41,6 +41,8 @@ import { compileRuntimeBundle, UPDATE_ACCESS, UI_INSTANCE } from '../runtime/bun
 import { createUpdater } from '../updates/service.mjs';
 
 const POLL_MS = 2500;
+// A window that is still opening is checked more often, for a limited time.
+const OPENING_POLL_MS = 400, OPENING_MS = 120000;
 const CHUNK_CHARS = 200_000;
 
 // Use one read per poll. Excluded windows can share the main page URL.
@@ -118,7 +120,7 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
   let stopping = false;
   const sessions = new Map(); // targetId -> { session, pushedRevision, pushedMediaKey }
   const uploads = new WeakMap();
-  let lastEndpoint = '', lastBundle, lastState = '', stateTime = 0;
+  let lastEndpoint = '', verifiedEndpoint = '', lastBundle, lastState = '', stateTime = 0;
   function report(state) {
     const value=JSON.stringify(state);
     if(value===lastState && Date.now()-stateTime<60000)return;
@@ -148,9 +150,9 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
     if(!stopping)notify(updater.state());
   }
   const recover = recovery(msg => appendLog(msg, homeDir));
-  let lastBareCheckAt = 0;
+  let lastBareCheckAt = 0, bareCheck = null;
   let bareCodexRunning = false;
-  let configRev = '';
+  let configRev = '', endpointAt = 0;
 
   function computeConfigRev(cfg) {
     return crypto.createHash('sha256').update(JSON.stringify(cfg)).digest('hex').slice(0, 12);
@@ -182,7 +184,7 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
 
     if (needMedia && mKey) {
       const hit=!forceMedia && await session.evaluate('window.__codexPrismRecall?.('+JSON.stringify(mKey)+')===true');
-      if(!hit)await transferWallpaper(session, cfg, homeDir);
+      if(!hit)await transferWallpaper(session, cfg, homeDir, mKey);
       // Changing a setting or picking another wallpaper may race a large
       // transfer. Keep new settings and discard superseded media chunks.
       cfg=readConfig(homeDir);
@@ -208,7 +210,7 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
     if (forceMedia || entry.libraryKey !== libraryKey) payloadCfg._thumbs = readPreviews(cfg.wallpaper, homeDir);
     const applied=await session.evaluate(
       `window.__codexPrismApplyHostState && window.__codexPrismApplyHostState(${JSON.stringify(payloadCfg)}, ${JSON.stringify(needMedia)})`,
-      { awaitPromise: true, timeoutMs: 15000 }
+      { awaitPromise: true, timeoutMs: 30000 }
     );
     if(applied!==true)throw Error('Renderer did not accept Prism state');
     entry.libraryKey = libraryKey;
@@ -410,17 +412,26 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
 
   // Serialize UI replacement with wallpaper transfers. A new renderer must
   // report a usable dock, state bridge and the exact expected build.
-  async function mount(entry,bundle,cfg) {
+  // Replacing the UI must finish completely or roll back. A window that is
+  // opening keeps a working dock and receives a delayed wallpaper later.
+  const busy=(entry,err)=>!!err?.timeout && !!entry && !entry.session.closed;
+  async function mount(entry,bundle,cfg,opening=false) {
     entry.attaching=true;
     try {
-      await entry.sync;
+      await entry.sync?.catch(err=>{if(!opening)throw err});
       if(stopping || entry.session.closed) throw Error('Window closed');
       // The daemon polls on navigation. Don't run a preloaded bundle on login pages.
       await entry.session.ensureBinding();
-      await entry.session.evaluate(bundle.script,{timeoutMs:10000});
+      // After a reconnect the dock and its media are usually still in place.
+      const kept=opening && await entry.session.evaluate(WINDOW_STATUS)===bundle.version;
+      if(!kept)await entry.session.evaluate(bundle.script,{timeoutMs:opening?30000:10000});
       const live=await entry.session.evaluate(WINDOW_STATUS);
       if(live!==bundle.version || stopping)throw Error('UI health check failed');
-      await pushStateToSession(entry,cfg,true);
+      if(opening){
+        entry.bundleVersion=bundle.version;
+        entry.ready=true;
+      }
+      await pushStateToSession(entry,cfg,!kept);
       if(stopping || entry.session.closed)throw Error('Interrupted');
       entry.bundleVersion=bundle.version;
       await showUpdate(entry,updater.state());
@@ -487,16 +498,20 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
         continue;
       }
     }
-    let bundleVersion=lastBundle.version;
+    let bundleVersion=lastBundle.version, opening=false;
     let endpoint = await discoverActiveCodexEndpoint({verifyProcessOwner:false});
-    if(endpoint.reachable && (endpoint.port+endpoint.wsPath!==lastEndpoint || !sessions.size)) {
+    // The path holds a random ID per Codex start and is checked on every poll.
+    // Its owner needs one check, which has to start PowerShell.
+    if(endpoint.reachable && endpoint.port+endpoint.wsPath!==verifiedEndpoint) {
       endpoint = await discoverActiveCodexEndpoint({verifyProcessOwner:true});
+      if(endpoint.reachable)verifiedEndpoint=endpoint.port+endpoint.wsPath;
     }
     const identity=endpoint.reachable?endpoint.port+endpoint.wsPath:'';
     if(identity!==lastEndpoint) {
       for (const entry of sessions.values()) {web.sync(entry,null);entry.session.close()}
       sessions.clear();
       lastEndpoint=identity;
+      endpointAt=Date.now();
     }
     if (!endpoint.reachable) {
       if(updater.pending)await updater.apply([],activate);
@@ -504,15 +519,14 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
       sessions.clear();
 
       // Check once every 15s whether Codex is running bare without CDP port
-      if (Date.now() - lastBareCheckAt > 15000) {
+      // Do not hold up the connection while PowerShell starts.
+      if (!bareCheck && Date.now() - lastBareCheckAt > 15000) {
         lastBareCheckAt = Date.now();
-        try {
-          const info = await probeCodexPackage({ force: true });
+        bareCheck = probeCodexPackage({ force: true }).then(info => {
+          if (stopping || lastEndpoint) return;
           bareCodexRunning = Boolean(info?.bareCodexRunning);
           recover(info);
-        } catch {
-          bareCodexRunning = false;
-        }
+        }).catch(() => { bareCodexRunning = false; }).finally(() => { bareCheck = null; });
       }
 
       report({
@@ -530,37 +544,41 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
         const pages = await listEligiblePages(endpoint.port);
         const activeIds = new Set(), ready=[];
         let complete=true;
+        if(!pages.length)opening=Date.now()-endpointAt<OPENING_MS;
         for (const page of pages) {
           activeIds.add(page.id);
           let entry=sessions.get(page.id);
           try {
             if(!entry || entry.session.closed){
               const session=new CdpSession(page.webSocketDebuggerUrl,endpoint.port);
-              entry={session,attaching:false,ready:false,pushedRevision:'',pushedMediaKey:'',bundleVersion:''};
+              entry={session,attaching:false,ready:false,pushedRevision:'',pushedMediaKey:'',bundleVersion:'',since:Date.now()};
               await session.connect();
               session.onBinding(payload=>handleBindingPayload(entry,payload));
               sessions.set(page.id,entry);
             }
             const live=await entry.session.evaluate(WINDOW_STATUS,{timeoutMs:3000});
+            entry.busy=false;
+            const waiting=()=>{complete=false;opening||=Date.now()-entry.since<OPENING_MS};
             if(live==='skip' || live==='pending'){
               web.sync(entry,null);
+              if(entry.ready)entry.since=Date.now();
               entry.ready=false;
-              if(live==='pending')complete=false;
+              if(live==='pending')waiting();
               continue;
             }
             if(!entry.ready || live!==bundleVersion || entry.bundleVersion!==bundleVersion){
               if(!await entry.session.evaluate(WORKSPACE_READY,{timeoutMs:3000})){
                 entry.ready=false;
                 entry.workspaceSeen=false;
-                complete=false;
+                waiting();
                 continue;
               }
               if(!entry.workspaceSeen){
                 entry.workspaceSeen=true;
-                complete=false;
+                waiting();
                 continue;
               }
-              await mount(entry,lastBundle,cfg);
+              await mount(entry,lastBundle,cfg,true);
             } else if(nextCfgRev!==configRev || entry.pushedRevision!==nextCfgRev || entry.pushedMediaKey!==currentMediaKey(cfg)){
               await pushStateToSession(entry,cfg);
             }
@@ -568,10 +586,18 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
             ready.push(entry);
           } catch(err){
             complete=false;
+            // A blocked renderer still has its dock and socket. Reconnecting
+            // would send the whole wallpaper again and block it for longer.
+            if(busy(entry,err)){
+              if(!entry.busy)appendLog('Codex window is busy. Keeping the connection.',homeDir);
+              entry.busy=true;
+              if(entry.ready)ready.push(entry);
+              continue;
+            }
             if(entry)web.sync(entry,null);
             entry?.session.close();
             sessions.delete(page.id);
-            appendLog('UI mount failed: '+(err?.name || 'Error'),homeDir);
+            appendLog('UI mount failed: '+(/^(CDP |UI |Window |Renderer |Interrupted)/.test(err?.message)?err.message:err?.name || 'Error'),homeDir);
           }
         }
 
@@ -609,6 +635,18 @@ export async function runDaemon({ homeDir = os.homedir() } = {}) {
       }
     }
 
-    await new Promise((r) => setTimeout(r, POLL_MS));
+    if(opening)await new Promise(r=>setTimeout(r,OPENING_POLL_MS));
+    else await waitForPoll(lastEndpoint?'':endpoint.portFile,()=>stopping);
+  }
+}
+
+// Codex rewrites this small file once its debugging port is open. Watching it
+// costs less than a full poll and removes most of the wait at startup.
+async function waitForPoll(portFile,stopped) {
+  const stamp=()=>{try{return portFile?fs.statSync(portFile).mtimeMs:0}catch{return 0}};
+  const before=stamp(), until=Date.now()+POLL_MS;
+  while(!stopped() && Date.now()<until){
+    await new Promise(r=>setTimeout(r,portFile?250:POLL_MS));
+    if(stamp()!==before)return;
   }
 }

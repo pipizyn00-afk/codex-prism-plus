@@ -115,7 +115,7 @@ export class CdpSession {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`CDP timeout: ${method}`));
+        reject(Object.assign(new Error(`CDP timeout: ${method}`),{timeout:true}));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       this.ws.send(JSON.stringify({ id, method, params }));

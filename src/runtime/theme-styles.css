@@ -747,21 +747,22 @@ html[data-codex-prism-title-style="veil"] #root [data-app-shell-frame] {
       }
     }
     /* A fenced source can be div > code or div > pre > code. The source
-       already owns the horizontal padding, scrollbar and wrap toggle. */
-    & [data-code-block]:has(> [data-code-block-source]) {
+       already owns the horizontal padding, scrollbar and wrap toggle.
+       Never nest other rules under a block's :has(). That made Codex restyle
+       the whole conversation for every streamed token. */
+    & [data-code-block]:has(> [data-code-block-source]):not(html[data-codex-prism-theme="light"] [data-theme="dark"],html[data-codex-prism-theme="dark"] [data-theme="light"]) {
       /* Keep the host surface when the source uses a different syntax theme. */
-      &:not(html[data-codex-prism-theme="light"] [data-theme="dark"],html[data-codex-prism-theme="dark"] [data-theme="light"]) {
-        background:color-mix(in srgb,var(--cp-card) 90%,transparent);
-        border-color:var(--cp-md-line);
-        & > .sticky:has([data-code-block-controls]) {
-          background:color-mix(in srgb,var(--cp-link-tone) 7%,var(--cp-card));
-        }
-      }
-      & > [data-code-block-source] {
-        &:not(:first-child) {padding-block:.375rem 1rem}
-        /* In pre mode, overflowing text alone doesn't reserve trailing padding. */
-        & > :is(code,pre) {inline-size:fit-content;min-inline-size:100%}
-      }
+      background:color-mix(in srgb,var(--cp-card) 90%,transparent);
+      border-color:var(--cp-md-line);
+    }
+    & [data-code-block]:not(html[data-codex-prism-theme="light"] [data-theme="dark"],html[data-codex-prism-theme="dark"] [data-theme="light"])
+      > .sticky:has([data-code-block-controls]):is(:has(~ [data-code-block-source]),[data-code-block-source] ~ *) {
+      background:color-mix(in srgb,var(--cp-link-tone) 7%,var(--cp-card));
+    }
+    & [data-code-block] > [data-code-block-source] {
+      &:not(:first-child) {padding-block:.375rem 1rem}
+      /* In pre mode, overflowing text alone doesn't reserve trailing padding. */
+      & > :is(code,pre) {inline-size:fit-content;min-inline-size:100%}
     }
   }
 }

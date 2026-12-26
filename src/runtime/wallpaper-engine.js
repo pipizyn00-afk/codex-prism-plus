@@ -14,7 +14,7 @@
     let layer = null;
     let mediaEl = null;
     let dimEl = null;
-    let objectUrl = null;
+    let objectUrl = null, currentBlob = null;
     let spectrumTracks = null, reading = false;
     let stream = null, capped = null;
     let currentKind = 'none';
@@ -240,7 +240,13 @@
       if(liveFile&&currentFile===cfg.wallpaper.file&&surface&&webActive===surface.dataset.web&&blob){
         apply(cfg);return;
       }
+      // A repeated sync of the playing file must not restart its video.
+      if (blob && blob === currentBlob && objectUrl && currentFile === cfg.wallpaper.file) {
+        apply(cfg);
+        return;
+      }
       revokeUrl();
+      currentBlob = blob;
       currentFile = cfg.wallpaper.file;
       if (!blob) {
         currentKind = 'none';
