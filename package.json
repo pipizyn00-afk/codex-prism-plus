@@ -1,0 +1,54 @@
+{
+  "name": "codex-prism-plus",
+  "private": true,
+  "version": "0.3.9",
+  "description": "Unofficial Windows fork of XiGuaOhh/codex-prism with a Wallpaper Engine gallery and collapsible project chat lists.",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "author": "XiGuaOhh (Ported from RMvdesi/obsidian-prism)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pipizyn00-afk/codex-prism-plus.git"
+  },
+  "homepage": "https://github.com/pipizyn00-afk/codex-prism-plus#readme",
+  "bugs": {
+    "url": "https://github.com/pipizyn00-afk/codex-prism-plus/issues"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "playwright-core": "1.62.1"
+  },
+  "bin": {
+    "codex-prism": "./bin/codex-prism.mjs"
+  },
+  "scripts": {
+    "install:codex": "node bin/codex-prism.mjs install",
+    "icon:pack": "node src/tools/pack-icon.mjs",
+    "drive:pack": "node src/tools/pack-drive.mjs",
+    "uninstall:codex": "node bin/codex-prism.mjs uninstall",
+    "launch": "node bin/codex-prism.mjs launch",
+    "daemon": "node bin/codex-prism.mjs daemon",
+    "stop": "node bin/codex-prism.mjs stop",
+    "status": "node bin/codex-prism.mjs status",
+    "doctor": "node bin/codex-prism.mjs doctor",
+    "probe": "node bin/codex-prism.mjs probe",
+    "test": "node --test test/*.test.mjs",
+    "test:renderer": "node --test test/renderer.browser.mjs",
+    "update:pack": "node src/tools/publisher.mjs pack",
+    "update:reset": "node bin/codex-prism.mjs reset-ui",
+    "update:key": "node src/tools/publisher.mjs init",
+    "test:gates": "node src/tools/privacy-gate.mjs"
+  },
+  "keywords": [
+    "codex",
+    "openai-codex",
+    "theme",
+    "optical-ui",
+    "wallpaper",
+    "obsidian-prism",
+    "cdp",
+    "gpl-3.0"
+  ]
+}

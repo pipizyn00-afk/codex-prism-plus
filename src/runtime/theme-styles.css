@@ -1,0 +1,940 @@
+/* Codex Prism · GPL-3.0-only · Modified 2026-12-20. Rendering optimizations by wmy5555 (#13). */
+/* Codex Prism — Optical surfaces. GPL-3.0-only · 2026-12-14 · Modified 2026-12-18.
+ * Palette values, caret and pixel stage adapted from RMvdesi/obsidian-prism. */
+html[data-codex-prism-enabled="1"] {
+  --cp-bg: #0e0e11;
+  --cp-side: #09090b;
+  --cp-card: #18191e;
+  --cp-ink: #f1f2f5;
+  --cp-tint: #76bdea;
+  /* Keep the native export swatch above literal. The link mix needs a
+     stable copy when wallpaper sampling overrides --cp-tint on html. */
+  --cp-skin-tint:#76bdea;
+  --cp-line: rgb(225 233 255 / 9%);
+  --cp-shade: rgb(0 0 0 / 26%);
+  --cp-sheen: rgb(255 255 255 / 9%);
+  --cp-duration: 215ms;
+  --cp-radius: 18px;
+  --cp-edge: linear-gradient(100deg,#64bef2,#9690ed 43%,#d974a0 73%,#e9b65f);
+  --cp-panel: var(--cp-card);
+  --cp-bubble: color-mix(in oklab,var(--cp-tint) 16%,var(--cp-card));
+  --cp-stripe: color-mix(in srgb,var(--cp-tint) 55%,transparent);
+}
+html[data-codex-prism-skin="warm"] {
+  --cp-bg:#141413; --cp-side:#10100f; --cp-card:#201f1c;
+  --cp-ink:#f5f0e6; --cp-tint:#efb77b; --cp-line:#f2d5bb20;
+  --cp-skin-tint:#efb77b;
+  --cp-edge:linear-gradient(90deg,#eeb884,#de9377,#c77261);
+}
+html[data-codex-prism-theme="light"] {
+  --cp-bg:#f4f7fb; --cp-side:#e8eef6; --cp-card:#fff;
+  --cp-ink:#192237; --cp-tint:#2c6ac6; --cp-line:rgb(23 48 82 / 12%);
+  --cp-skin-tint:#2c6ac6;
+  --cp-shade:rgb(30 50 82 / 9%); --cp-sheen:rgb(255 255 255 / 85%);
+}
+html[data-codex-prism-skin="alabaster"] {
+  --cp-bg:#f6f4ee; --cp-side:#ebe6dc; --cp-ink:#28211c;
+  --cp-tint:#ae5529; --cp-line:#4a2d1920;
+  --cp-skin-tint:#ae5529;
+  --cp-edge:linear-gradient(90deg,#fabe64,#e88151,#b47863);
+}
+html[data-codex-prism-skin="host"] {
+  --cp-bg: var(--codex-base-surface); --cp-card:var(--color-surface-elevated);
+  --cp-ink:var(--codex-base-ink); --cp-side:var(--codex-base-surface); --cp-tint:var(--codex-base-accent);
+  --cp-skin-tint:var(--codex-base-accent);
+}
+html[data-codex-prism-accent="cobalt"] { --cp-tint:light-dark(#215fd0,#81baff); --cp-edge:linear-gradient(100deg,#69d5ee,#488ced,#5372e5); }
+html[data-codex-prism-accent="iris"] { --cp-tint:light-dark(#7543bd,#b398fa); --cp-edge:linear-gradient(100deg,#909ff3,#b398fa,#de8bc5); }
+html[data-codex-prism-accent="amber"] { --cp-tint:light-dark(#955813,#f5bc67); --cp-edge:linear-gradient(100deg,#fbecb5,#f5bc67,#d47641); }
+html[data-codex-prism-accent="mono"] { --cp-tint:light-dark(#404755,#d8dce4); --cp-edge:linear-gradient(100deg,#8798ae,#d7dfe8,#ffffff); }
+html[data-codex-prism-corners="soft"] { --cp-radius:24px; --codex-corner-radius-scale:1.25!important; }
+html[data-codex-prism-corners="sharp"] { --cp-radius:10px; --codex-corner-radius-scale:.72!important; }
+html[data-codex-prism-motion="off"] { --cp-duration:0ms; }
+html[data-codex-prism-motion="reduced"] { --cp-duration:90ms; }
+html[data-codex-prism-theme="dark"]:not([data-codex-prism-skin="host"]) { color-scheme:dark!important; }
+html[data-codex-prism-theme="light"]:not([data-codex-prism-skin="host"]) { color-scheme:light!important; }
+
+/* Scope semantic overrides to Prism while leaving native settings untouched. */
+html[data-codex-prism-enabled="1"]:not([data-codex-prism-skin="host"]) {
+  --cp-muted: color-mix(in srgb,var(--cp-ink) 69%,var(--cp-bg));
+  --cp-dim: color-mix(in srgb,var(--cp-ink) 54%,var(--cp-bg));
+  --cp-hover: color-mix(in srgb,var(--cp-ink) 7%,transparent);
+  --cp-raised: color-mix(in srgb,var(--cp-ink) 5%,var(--cp-card));
+  --codex-base-surface:var(--cp-bg)!important;
+  --codex-base-ink:var(--cp-ink)!important;
+  --codex-base-accent:var(--cp-tint)!important;
+  --codex-titlebar-tint:var(--cp-side)!important;
+  --codex-diffs-surface:var(--cp-bg)!important;
+  --color-surface:var(--cp-bg)!important;
+  --color-surface-canvas:var(--cp-bg)!important;
+  --color-surface-secondary:var(--cp-raised)!important;
+  --color-surface-tertiary:color-mix(in srgb,var(--cp-ink) 10%,var(--cp-bg))!important;
+  --color-surface-elevated:var(--cp-card)!important;
+  --color-surface-elevated-secondary:var(--cp-raised)!important;
+  --color-surface-card:var(--cp-card)!important;
+  --color-text:var(--cp-ink)!important;
+  --color-text-emphasis:var(--cp-ink)!important;
+  --color-text-primary:var(--cp-ink)!important;
+  --color-text-secondary:var(--cp-muted)!important;
+  --color-text-tertiary:var(--cp-dim)!important;
+  --color-token-text-primary:var(--cp-ink)!important;
+  --color-token-text-secondary:var(--cp-muted)!important;
+  --app-color-text-foreground:var(--cp-ink)!important;
+  --app-color-text-foreground-secondary:var(--cp-muted)!important;
+  --app-color-text-foreground-tertiary:var(--cp-dim)!important;
+  --app-color-foreground-application-menu:var(--cp-ink)!important;
+  --color-border:var(--cp-line)!important;
+  --color-secondary-ghost-hover:var(--cp-hover)!important;
+  --app-color-background-surface:var(--cp-bg)!important;
+  --app-color-background-surface-under:var(--cp-side)!important;
+  --app-color-background-card:var(--cp-card)!important;
+  --app-color-background-control:var(--cp-raised)!important;
+  --app-color-background-elevated-primary:var(--cp-card)!important;
+  --app-color-background-elevated-secondary:var(--cp-raised)!important;
+  --app-color-background-editor-opaque:var(--cp-card)!important;
+  --color-background-panel:var(--cp-side)!important;
+  --color-background-composer-surface:var(--cp-panel)!important;
+  --color-background-composer-action-bar:var(--cp-panel)!important;
+  --composer-layout-surface-background:var(--cp-panel)!important;
+}
+html[data-codex-prism-ui-font="1"] body {
+  font-family:var(--codex-prism-ui-font),var(--font-sans,"Microsoft YaHei UI",system-ui)!important;
+  --codex-content-font-family:var(--codex-prism-ui-font),system-ui!important;
+}
+html[data-codex-prism-code-font="1"] :is(code,pre,kbd,.cm-editor,.monaco-editor) {
+  font-family:var(--codex-prism-code-font),var(--font-mono,Consolas,monospace)!important;
+}
+html[data-codex-prism-ligatures="0"] :is(pre,code) { font-variant-ligatures:none!important; }
+html[data-codex-prism-ligatures="1"] :is(pre,code) { font-variant-ligatures:common-ligatures contextual; }
+header[data-codex-prism-titlebar-anchor] {
+  padding-inline-end:calc(var(--spacing-token-safe-header-right,0px) + 42px)!important;
+}
+/* Codex 26.1212 limits its thread hover fill to browser windows. Paint the
+   Electron row, leaving its title, action buttons and native menu states alone. */
+@media (hover:hover) {
+  html[data-codex-window-type="electron"][data-codex-prism-enabled="1"]:not([data-codex-prism-skin="host"])
+  #root [data-sidebar-navigation-root] .sidebar-item[data-app-action-sidebar-thread-row]:hover:not(
+    [aria-current="page"],[data-app-action-sidebar-thread-selected="true"],:disabled,[aria-disabled="true"],
+    [data-file-drop-active="true"],[aria-expanded="true"],:has([aria-haspopup="menu"][aria-expanded="true"])
+  ) {
+    background-color:color-mix(in srgb,var(--cp-ink) 8%,transparent);
+    transition:background-color min(75ms,var(--cp-duration)) ease-out;
+  }
+}
+html[data-codex-prism-enabled="1"]:not([data-codex-prism-skin="host"]) #root {
+  color:var(--cp-ink);
+  & [data-app-shell-frame] { background:var(--cp-side)!important; }
+  & [data-app-shell-main-surface] {
+    background:linear-gradient(156deg,color-mix(in srgb,var(--cp-tint) 2.5%,transparent),transparent 41%),var(--cp-bg)!important;
+    border-color:var(--cp-line)!important;
+    box-shadow:-2px -1px 18px var(--cp-shade),inset 0 1px var(--cp-sheen);
+  }
+  & [data-sidebar-navigation-root] .sidebar-item {
+    /* Clear a departing thread immediately instead of repainting a trail. */
+    &:not([data-app-action-sidebar-thread-row]) {
+      transition:background-color var(--cp-duration) ease,box-shadow var(--cp-duration) ease;
+    }
+  }
+  & .sidebar-item:is([aria-current="page"],[data-app-action-sidebar-thread-selected="true"]) {
+    background:linear-gradient(104deg,color-mix(in srgb,var(--cp-tint) 10%,transparent),transparent 96%),var(--cp-hover)!important;
+    box-shadow:inset 0 0 0 1px var(--cp-line), inset 0 1px var(--cp-sheen),0 3px 10px #0000000c;
+    &::before {
+      content:""; position:absolute; left:2px; top:22%; height:56%; width:2px;
+      background:var(--cp-edge); border-radius:4px; box-shadow:0 0 8px var(--cp-stripe); pointer-events:none;
+    }
+  }
+  & [data-markdown-text-style] pre:not([data-code-block] *,[data-code-block-source] *) {
+    border-color:var(--cp-line)!important;
+    box-shadow:inset 0 1px 0 var(--cp-sheen),0 4px 14px #0000000a;
+  }
+}
+html[data-codex-prism-enabled="1"] #root [data-composer-surface-variant] {
+  background:linear-gradient(144deg,color-mix(in srgb,var(--cp-tint) 4%,transparent),transparent 54%),var(--cp-panel)!important;
+  border-color:var(--cp-line)!important;
+  border-radius:var(--cp-radius)!important;
+  box-shadow:inset 0 0 0 1px var(--cp-line), inset 0 1px 0 var(--cp-sheen),0 3px 7px #0000000c,0 12px 32px -8px var(--cp-shade)!important;
+  transition:box-shadow var(--cp-duration) ease,border-color var(--cp-duration) ease,border-radius var(--cp-duration) ease;
+}
+html[data-codex-prism-enabled="1"] #root [data-composer-surface-variant]:focus-within {
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cp-tint) 28%,var(--cp-line)),inset 0 1px 0 var(--cp-sheen),0 10px 30px -5px var(--cp-shade),0 0 26px color-mix(in srgb,var(--cp-tint) 6%,transparent)!important;
+}
+.cp-prism-rim-cv { z-index:14; border-radius:inherit; pointer-events:none; }
+/* Empty completed replies leave their leading spacer behind. Some Codex
+   stacks omit data-spacing. Require a single child at each wrapper instead,
+   so controls and other content keep their spacing. Leave the row intact. */
+html[data-codex-prism-enabled="1"] #root [data-turn-transcript] [data-open="true"]
+  > .w-full.shrink-0:first-child:empty:has(
+    + [data-transcript-key]:last-child > :only-child > :only-child
+      > [data-history-message-id]:only-child > [data-completed-response-item]:only-child
+      > [data-conversation-role]:first-child + [data-markdown-text-style="assistant-message"]:empty:last-child,
+    + [data-transcript-key]:last-child
+      > [data-history-message-id]:only-child > [data-completed-response-item]:only-child
+      > [data-conversation-role]:first-child + [data-markdown-text-style="assistant-message"]:empty:last-child
+  ) { display:none!important; }
+html:is([data-codex-prism-bubble="aura"],[data-codex-prism-bubble="prism"]) #root :is([data-user-message-bubble],.bg-user-message) {
+  --user-message-text-color:var(--cp-ink)!important;
+  color:var(--cp-ink)!important;
+  background:linear-gradient(122deg,color-mix(in srgb,var(--cp-tint) 10%,transparent),transparent 78%),var(--cp-bubble)!important;
+  border-radius:var(--cp-radius)!important;
+  box-shadow:inset 0 1px 0 var(--cp-sheen),inset 0 0 0 1px color-mix(in srgb,var(--cp-tint) 19%,var(--cp-line)),0 5px 18px -8px var(--cp-shade)!important;
+}
+html[data-codex-prism-bubble="aura"] #root :is([data-user-message-bubble],.bg-user-message) {
+  box-shadow:inset 0 1px 0 var(--cp-sheen),0 1px 22px color-mix(in srgb,var(--cp-tint) 13%,transparent)!important;
+}
+.cp-atmosphere {
+  position:absolute; inset:0; z-index:-1; overflow:hidden; border-radius:inherit;
+  pointer-events:none; user-select:none; contain:strict;
+}
+.cp-atmosphere canvas { position:absolute; left:0; width:100%; display:block; pointer-events:none; }
+.cp-atmosphere .cp-horizon {
+  bottom:0; height:min(100%,340px); opacity:.72;
+  /* Let the glow die away before the pane clips the canvas on ultrawide windows. */
+  --cp-falloff:min(14%,190px);
+  mask-image:linear-gradient(transparent,#000 50%),
+    linear-gradient(90deg,transparent,#000 var(--cp-falloff),#000 calc(100% - var(--cp-falloff)),transparent);
+  mask-composite:intersect;
+}
+.cp-atmosphere[data-home="1"] .cp-horizon { height:min(100%,540px); }
+.cp-atmosphere .cp-runes { top:0; height:100%; mask-image:linear-gradient(transparent,#000 20%,#000 82%,transparent); opacity:.48; }
+.cp-atmosphere[data-home="1"] .cp-runes { opacity:.83; }
+/* The footer shifts horizontally when the context pane opens. Never paint
+   its full-width pseudo-elements over the wallpaper. */
+html[data-codex-prism-enabled="1"][data-codex-prism-wallpaper="1"]
+#root [data-app-action-timeline-scroll] > :has(> [data-thread-scroll-footer]) {
+  &::before, &::after { content:none!important; background:none!important; backdrop-filter:none!important; }
+}
+/* When the wallpaper is off, keep Prism's original glow falloff. */
+html[data-codex-prism-enabled="1"][data-codex-prism-glow="1"]:not([data-codex-prism-wallpaper="1"])
+#root [data-app-action-timeline-scroll] > :has(> [data-thread-scroll-footer]) {
+  &::before {
+    content:""!important;position:absolute!important;inset:-22px 0 0!important;
+    height:auto!important;width:auto!important;pointer-events:none;
+    background:transparent!important;backdrop-filter:blur(9px);
+    mask-image:linear-gradient(transparent,#000 44px);
+  }
+  &::after {content:none!important}
+}
+#codex-prism-wallpaper-layer { position:fixed; inset:0; z-index:-2; pointer-events:none; overflow:hidden; background:var(--cp-bg); }
+.cp-wp-media {
+  position:absolute; inset:calc(var(--codex-prism-blur)*-2);
+  width:calc(100% + var(--codex-prism-blur)*4); height:calc(100% + var(--codex-prism-blur)*4);
+  max-width:none; object-fit:var(--codex-prism-fit); object-position:var(--codex-prism-pos);
+  /* A zero-radius filter can still cost a full-surface pass. */
+  #codex-prism-wallpaper-layer:not([data-sharp]) & { filter:blur(var(--codex-prism-blur)); }
+}
+.cp-wp-dim {
+  position:absolute; inset:0;
+  --seat:rgb(10 14 23 / var(--codex-prism-conv-overlay));
+  --left:var(--codex-prism-read-left,25vw);
+  --right:var(--codex-prism-read-right,78vw);
+  background:
+    var(--cp-caption-fade,linear-gradient(180deg,rgb(9 13 22 / .76),rgb(9 13 22 / .58) 41px,transparent 118px)),
+    linear-gradient(90deg,transparent calc(var(--left) - 190px),var(--seat) calc(var(--left) - 14px),
+      var(--seat) calc(var(--right) + 14px),transparent calc(var(--right) + 190px)),
+    rgb(8 12 19 / var(--codex-prism-dim));
+}
+html[data-codex-prism-theme="light"] .cp-wp-dim {
+  --seat:rgb(245 245 242 / var(--codex-prism-conv-overlay));
+  background:var(--cp-caption-fade,none),linear-gradient(90deg,transparent calc(var(--left) - 190px),var(--seat) var(--left),var(--seat) var(--right),transparent calc(var(--right) + 190px));
+}
+html[data-codex-prism-floating-chat="1"] .cp-wp-dim {--seat:transparent}
+html[data-codex-prism-enabled="1"][data-codex-prism-wallpaper="1"] {
+  --cp-panel:color-mix(in srgb,var(--cp-card) calc(var(--codex-prism-panel-alpha)*100%),transparent);
+  --cp-bubble:color-mix(in srgb,color-mix(in srgb,var(--cp-tint) 16%,var(--cp-card)) calc(var(--codex-prism-bubble-alpha)*100%),transparent);
+  & body, & #root { background:transparent!important; }
+  & #root [data-app-shell-frame] {
+    background:transparent!important;
+  }
+  /* Codex 26.1218 paints the main backing on ::before. Keep the ::after outline. */
+  & #root [data-app-shell-surface-backing],
+  & #root [data-app-shell-surface-backing]::before { background:transparent!important; }
+  & #root [data-app-shell-main-surface] [data-app-shell-fade] {
+    background:transparent!important;
+    backdrop-filter:none!important;
+    mask-image:none!important;
+  }
+  & #root [data-app-shell-main-surface] {
+    background:transparent!important;
+    box-shadow:none!important;
+    border-color:transparent!important;
+  }
+  /* Windows uses clip-path:border-box on the rounded main pane. That
+     creates a backdrop root and leaves dark seams during partial redraws.
+     Keep the same rounded border clip without a new scroll container. */
+  &[data-codex-os="win32"]:not([data-codex-prism-perf-mode="performance"]) #root main[data-app-shell-main-surface][class~="[clip-path:border-box]"] {
+    clip-path:none!important;
+    overflow:clip!important;
+    overflow-clip-margin:border-box;
+  }
+  /* Leave syntax and status colors intact. */
+  &:not([data-codex-prism-skin="host"]) {
+    --cp-muted:color-mix(in srgb,var(--cp-ink) 91%,var(--cp-bg));
+    --cp-dim:color-mix(in srgb,var(--cp-ink) 84%,var(--cp-bg));
+    &[data-codex-prism-theme="light"] { --cp-ink:#18191c; }
+    &[data-codex-prism-theme="dark"] { --cp-ink:#fafafa; }
+  }
+  & #root [data-app-shell-main-surface] [data-markdown-text-style] {
+    text-shadow:none;
+  }
+  &[data-codex-prism-theme="dark"] #root :is([data-markdown-text-style],[data-app-shell-titlebar],[role="menubar"],[data-app-action-timeline-scroll]) {
+    text-shadow:0 1px 2px rgb(0 0 0 / .72);
+  }
+  &[data-codex-prism-theme="dark"] #root {
+    & ::selection { background:#31578d!important; color:#fff!important; text-shadow:none; }
+    & .bg-neutral-solid.text-neutral-solid { background-color:#f0f4fc!important; color:#161b24!important; }
+    & [data-composer-surface-variant] [contenteditable="true"] [data-placeholder]::before { color:#d4d9e3!important; }
+    & [data-app-shell-application-menu-bar] button { color:#f1f4fa!important; }
+  }
+  & #root :is(pre,code,[data-user-message-bubble],[data-composer-surface-variant]) {text-shadow:none}
+  & #root :is([data-markdown-text-style] p, [data-markdown-text-style] li,
+      [data-user-message-bubble], [data-composer-surface-variant] [contenteditable="true"]) {
+    font-weight:480;
+  }
+  & #root :is([data-user-message-bubble],.bg-user-message,[data-composer-surface-variant]) { backdrop-filter:blur(17px) saturate(1.16); }
+  & #root [data-thread-composer-backdrop] { --composer-surface-overlay-background:transparent; }
+  & #root :is([data-markdown-text-style], [data-app-shell-titlebar], .sidebar-item) {
+    --color-text-tertiary:color-mix(in srgb,var(--cp-ink) 84%,var(--cp-bg))!important;
+  }
+  & .cp-atmosphere { opacity:.46; }
+}
+/* Follow the active accent. When wallpaper sampling is on, retain a hint
+   of the selected skin, even when two skins share the same wallpaper. */
+html[data-codex-prism-enabled="1"]:is([data-codex-prism-wallpaper="1"],:not([data-codex-prism-skin="host"])) {
+  --cp-link-tone:var(--cp-tint);
+  &[data-codex-prism-tint="1"] {
+    --cp-link-tone:color-mix(in oklab,var(--cp-tint) 82%,var(--cp-skin-tint,var(--cp-tint)));
+  }
+  /* OKLab keeps even the near-neutral silver accent on its original axis.
+     In polar coordinates Chromium drops the hue of low-chroma colors. */
+  &[data-codex-prism-theme="dark"] {
+    --cp-link-ink:oklab(from var(--cp-link-tone) clamp(.95,calc(l + .095),.965) a b);
+    --cp-link-icon:oklab(from var(--cp-link-tone) clamp(.845,l,.91) calc(a * 1.24) calc(b * 1.24));
+    &[data-codex-prism-wallpaper="1"] {--cp-link-shadow:0 1px 2px rgb(0 0 0 / .85),0 0 1px rgb(0 0 0 / .65)}
+  }
+  &[data-codex-prism-theme="light"] {
+    --cp-link-ink:oklab(from var(--cp-link-tone) clamp(.30,calc(l - .145),.35) a b);
+    --cp-link-icon:oklab(from var(--cp-link-tone) clamp(.36,calc(l - .06),.425) calc(a * 1.08) calc(b * 1.08));
+    &[data-codex-prism-wallpaper="1"] {--cp-link-shadow:0 1px 2px rgb(255 255 255 / .62)}
+  }
+  & #root [data-markdown-text-style] {
+    --cp-link-hover:color-mix(in oklab,var(--cp-link-ink) 55%,var(--cp-ink));
+    --link-primary-text-color:var(--cp-link-ink);
+    --link-primary-text-color-hover:var(--cp-link-hover);
+    & a:not([data-file-reference],[data-prompt-link-href],[data-inline-mention-interactive]) {
+      color:var(--cp-link-ink)!important;text-shadow:var(--cp-link-shadow,none)!important;
+      text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--cp-link-icon) 65%,transparent);text-underline-offset:3px;
+      &:is(:hover,:focus-visible) {color:var(--cp-link-hover)!important;text-decoration-color:currentColor}
+    }
+    /* Codex uses focusable spans for files. Keep the wallpaper visible
+       and align the icon with the first line of a wrapped filename. */
+    & :is([data-file-reference],[data-prompt-link-href],[data-inline-mention-interactive]:has([data-appearance="inline-mention"][data-tone="accent"])) {
+      --cp-ref-ink:var(--cp-link-ink);
+      --inline-mention-base-color:var(--cp-ref-ink)!important;
+      --inline-mention-color:var(--cp-ref-ink)!important;
+      color:var(--cp-ref-ink)!important;text-decoration:none!important;
+      text-shadow:var(--cp-link-shadow,none)!important;
+      &:is(:hover,:focus-visible) {
+        --cp-ref-ink:var(--cp-link-hover);
+        --cp-ref-line:underline;
+      }
+      &:focus-visible {outline:2px solid var(--cp-link-icon)!important;outline-offset:2px;border-radius:4px}
+    }
+    /* Keep relational tests on the element being styled. Descendant rules
+       with :has() on the ancestor rechecked the entire Markdown subtree
+       on unrelated DOM insertions, even for a plain streamed paragraph. */
+    & :is([data-file-reference],[data-prompt-link-href]):not(:has([data-appearance="inline-mention"])),
+    & :is([data-file-reference],[data-prompt-link-href]) [data-appearance="inline-mention"],
+    & [data-inline-mention-interactive] [data-appearance="inline-mention"][data-tone="accent"] {
+      background:transparent!important;border:0!important;box-shadow:none!important;
+      padding:0 2px!important;margin:0!important;
+      display:inline-flex!important;align-items:baseline;vertical-align:baseline;
+      max-width:100%;min-width:0;box-sizing:border-box;line-height:1.36;
+      overflow-wrap:anywhere;
+    }
+    & :is([data-file-reference],[data-prompt-link-href],[data-inline-mention-interactive]:has([data-appearance="inline-mention"][data-tone="accent"])):not(:has([data-appearance="inline-mention"])),
+    & :is([data-file-reference],[data-prompt-link-href]) [data-appearance="inline-mention"] > span:not(:has(svg)),
+    & [data-inline-mention-interactive] [data-appearance="inline-mention"][data-tone="accent"] > span:not(:has(svg)) {
+      text-decoration:var(--cp-ref-line,none) 1px var(--cp-link-icon)!important;
+      text-underline-offset:3px;
+    }
+    & :is([data-file-reference],[data-prompt-link-href],[data-inline-mention-interactive] [data-appearance="inline-mention"][data-tone="accent"]) {
+      & > span:has(>svg), & [data-appearance="inline-mention"] > span:has(>svg) {
+        flex:none;align-self:flex-start;display:flex;align-items:center;height:1.36em;transform:none!important;
+      }
+      & > span:not([data-appearance="inline-mention"]):not(:has(svg)), & [data-appearance="inline-mention"] > span:not(:has(svg)) {
+        min-width:0;white-space:normal;overflow-wrap:anywhere!important;
+      }
+      & :is(span,svg,code,a) {
+        color:var(--cp-ref-ink)!important;opacity:1!important;
+        text-shadow:inherit!important;text-decoration:none!important;
+      }
+      & svg {color:var(--cp-link-icon)!important}
+    }
+  }
+}
+html[data-codex-prism-enabled="1"] :is([role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[role="tooltip"],[data-radix-popper-content-wrapper]) {
+  --color-surface:var(--cp-card)!important;
+  --color-surface-elevated:var(--cp-card)!important;
+  --color-background-panel:var(--cp-card)!important;
+  --app-color-background-surface:var(--cp-card)!important;
+}
+html[data-codex-prism-enabled="1"] :is([role="menu"],[role="listbox"]) {
+  border-color:var(--cp-line)!important; box-shadow:0 12px 36px var(--cp-shade),inset 0 1px var(--cp-sheen)!important;
+}
+/* The bundled Explorer fallback has a white tile baked into the PNG.
+   Keep native icon URLs, menu metrics and the host's open action intact. */
+html[data-codex-prism-enabled="1"] [role="menuitem"] img[alt=""]:is(
+  [src="/apps/file-explorer.png"],[src="apps/file-explorer.png"],[src="app://-/apps/file-explorer.png"]
+) {
+  content:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cdefs%3E%3ClinearGradient id='g' x2='0' y2='1'%3E%3Cstop stop-color='%23ffde71'/%3E%3Cstop offset='1' stop-color='%23ffc33c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='%23e29915' d='M0 4Q0 2 2 2h7l3 3h10q2 0 2 2v12H0Z'/%3E%3Cpath fill='url(%23g)' d='M0 7h9l2-2h11q2 0 2 2v12q0 2-2 2H2q-2 0-2-2Z'/%3E%3Cpath fill='%230875c5' d='M4 14h16v8h-4v-4H8v4H4Z'/%3E%3Cpath fill='%233ba7ee' d='M4 14h16v2H4Z'/%3E%3C/svg%3E");
+}
+[data-codex-prism-caret-host="1"], [data-cp-stage-parent] { position:relative!important; }
+:is(#root,body) [contenteditable="true"][data-codex-prism-smooth-caret="1"],
+:is(#root,body) [contenteditable="true"][data-codex-prism-smooth-caret="1"] :not([contenteditable="false"]) {
+  caret-color:transparent!important;
+}
+/* Reserve a narrow gap for the stem on hints only. The editable paragraph
+   never moves, so the first typed glyph still starts at its normal origin. */
+:is(#root,body) [data-codex-prism-smooth-caret="1"] > p:is([data-placeholder],.placeholder,[data-empty-paragraph="true"]):only-child::before,
+:is(#root,body) [data-codex-prism-smooth-caret="1"] > p:is([data-placeholder],.placeholder,[data-empty-paragraph="true"]):only-child [data-cumberbatch] {
+  box-sizing:border-box;
+  padding-inline-start:3px;
+}
+/* The rich-text frame gives *all* direct children a two-line minimum.
+   This decoration must never contribute a second line to scrollHeight. */
+:is(#root,body) [data-codex-prism-caret-host] > .cp-smooth-caret {
+  min-height:0!important; min-block-size:0!important; min-width:0!important;
+  max-height:none!important; margin:0!important; padding:0!important; border:0!important;
+  box-sizing:border-box!important; line-height:0!important; user-select:none;
+}
+/* Opening a model menu blurs the editor. Keep its last line legible then too. */
+html[data-codex-prism-enabled="1"] #root [data-composer-surface-variant] [data-composer-input-layout] {
+  mask-image:none!important;
+}
+.cp-smooth-caret {
+  position:absolute; inset:0 auto auto 0; width:1.5px; border-radius:0; pointer-events:none;
+  background:var(--cp-tint); box-shadow:none; z-index:12;
+  opacity:0; visibility:hidden;
+  transition:transform 98ms cubic-bezier(.21,.73,.22,1),height 90ms ease-out;
+}
+html[data-codex-prism-motion="ultra"] .cp-smooth-caret {
+  transition:transform 138ms cubic-bezier(.22,.79,.2,1.035),height 100ms ease-out;
+}
+.cp-smooth-caret[data-codex-prism-caret-visible="1"] {
+  opacity:1; visibility:visible; animation:cp-blink 1.16s ease-in-out infinite;
+}
+.cp-smooth-caret[data-codex-prism-caret-typing="1"] {
+  animation:none;
+  background:color-mix(in srgb,var(--cp-tint) 88%,var(--cp-ink));
+}
+@keyframes cp-blink { 0%,32%,100% {opacity:1} 58%,74% {opacity:.12} }
+.cp-dual-stage {
+  position:absolute; inset-inline:0; top:-75px; height:84px; z-index:22;
+  pointer-events:none; user-select:none; overflow:visible; -webkit-app-region:no-drag;
+  & .cp-rig-mascot-actor {
+    position:absolute; inset:auto auto 0 0; width:96px; height:84px; pointer-events:none;
+    cursor:grab; touch-action:none; transition:transform .22s var(--codex-prism-spring); outline:none;
+  }
+  & .cp-rig-mascot-actor::before {
+    content:""; position:absolute; left:19px; bottom:0; width:58px; height:40px; pointer-events:auto; z-index:3;
+  }
+  & .cp-rig-mascot-actor::after {
+    content:""; position:absolute; left:26px; bottom:4px; width:44px; height:9px;
+    background:radial-gradient(ellipse,var(--cp-shade),transparent 70%); z-index:0;
+  }
+  & .cp-rig-mascot-canvas { position:relative; z-index:1; width:96px; height:84px; display:block; image-rendering:pixelated; pointer-events:none; }
+  & .cp-rig-mini-pile { position:absolute; left:12px; bottom:1px; height:32px; display:none; align-items:flex-end; pointer-events:none; }
+  & .cp-rig-mini-crab-canvas { position:absolute; inset:auto auto 0 0; width:40px; height:32px; image-rendering:pixelated; transition:transform .1s linear; }
+  & :is(.cp-rig-mascot-actor,.cp-rig-mini-crab-canvas)[data-direct="1"] { transition:none!important; }
+  & .cp-flake { position:absolute; bottom:8px; height:3px; width:3px; background:#dbf6ff; box-shadow:0 0 5px #8acdfa; }
+}
+.cp-dual-stage[data-size="sm"] { scale:1 .8; transform-origin:bottom; }
+.cp-dual-stage[data-cp-placing] :is(.cp-rig-mascot-actor,.cp-rig-mini-crab-canvas) { transition:none!important; }
+.cp-dual-stage[data-cp-mascot-sb-yield="1"] .cp-rig-mascot-actor::before { pointer-events:none; }
+.cp-dual-stage .cp-rig-habitat-prop { right:var(--cp-prop-inset,21px)!important; transition:right 220ms var(--codex-prism-spring); }
+.cp-dual-stage[data-size="sm"] :is(.cp-rig-mascot-canvas,.cp-rig-mini-crab-canvas,.cp-rig-habitat-prop) { scale:.8 1; }
+html:is([data-codex-prism-motion="off"],[data-codex-prism-motion="reduced"]) .cp-dual-stage * { animation:none!important; transition:none!important; }
+html:has([role="dialog"][aria-modal="true"]:not([hidden]),[role="menu"][data-state="open"]) .cp-dual-stage { visibility:hidden; }
+
+html[data-codex-prism-docked="1"] #root [data-app-shell-workspace-row] {
+  width:calc(100% - var(--codex-prism-dock-space))!important;
+  max-width:calc(100% - var(--codex-prism-dock-space))!important;
+}
+html[data-codex-prism-docked="1"] #root header[data-cp-fixed-title] {
+  right:var(--codex-prism-dock-space)!important;
+}
+
+/* Shared palette for the host UI, local canvas renderers and Shadow DOM. */
+html[data-codex-prism-enabled="1"][data-codex-prism-tint="1"] {
+  --cp-tint:var(--codex-prism-tone-1);
+  --cp-edge:linear-gradient(110deg,var(--codex-prism-tone-0),var(--cp-tint) 30%,var(--codex-prism-tone-2) 72%,var(--codex-prism-tone-3));
+}
+
+/* Liquid glass. Strongest on the input, lighter on chat bubbles. */
+html[data-codex-prism-glass="1"] #root [data-composer-surface-variant][data-cp-glass] {
+  --cp-glass-amount:var(--codex-prism-glass);
+  --cp-pane-density:calc(100% - 36% * var(--cp-glass-amount));
+  --cp-lens-blur:blur(9px) saturate(1.22);
+  backdrop-filter:var(--cp-lens-blur)!important;
+  background:
+    linear-gradient(129deg,rgb(255 255 255 / calc(.115 * var(--cp-glass-amount))),transparent 22%,transparent 72%,color-mix(in srgb,var(--cp-tint) 6%,transparent)),
+    linear-gradient(176deg,color-mix(in srgb,var(--cp-tint) 5%,transparent),transparent 52%),
+    color-mix(in srgb,var(--cp-card) var(--cp-pane-density),transparent)!important;
+  box-shadow:inset 0 0 0 1px var(--cp-line),inset 0 1px 1px rgb(255 255 255 / .14),
+    inset 0 -1px 2px var(--cp-shade),0 10px 32px -8px var(--cp-shade),0 2px 5px #0000000d!important;
+  & [data-composer-body] { background-color:transparent!important; }
+  /* Pause displacement alone. Switching the tint or blur here flashes the glow. */
+  &[data-cp-glass="lens"]:not([data-cp-scrolling]) { backdrop-filter:var(--cp-lens-blur) url("#codex-prism-lens")!important; }
+}
+html[data-codex-prism-wallpaper="1"][data-codex-prism-glass="1"] #root [data-composer-surface-variant][data-cp-glass] {
+  --cp-pane-density:calc(var(--codex-prism-panel-alpha) * 100%);
+}
+.cp-glass-light {
+  border-radius:inherit; position:absolute; inset:0; z-index:13; pointer-events:none;
+  user-select:none; overflow:hidden; opacity:calc(.4 + .6 * var(--cp-glass-amount));
+  &::before,&::after { content:""; position:absolute; inset:0; border-radius:inherit; }
+  &::before { background:radial-gradient(ellipse 144px 80px at var(--cp-x,20%) var(--cp-y,0),color-mix(in srgb,var(--cp-tint) 8%,transparent),transparent); opacity:var(--cp-hot,0); transition:opacity 140ms ease; }
+  &::after {
+    padding:1px; mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+    mask-composite:exclude;
+    background:radial-gradient(ellipse 142px 92px at var(--cp-x,22%) var(--cp-y,0),rgb(255 255 255 / calc(.84 * var(--cp-hot,0))),transparent),
+      linear-gradient(128deg,#ffffff9c,transparent 16%,transparent 68%,color-mix(in srgb,var(--cp-tint) 46%,transparent) 92%,#ffffff47);
+  }
+}
+html[data-codex-prism-glass="1"][data-codex-prism-wallpaper="1"]:not([data-codex-prism-bubble="classic"]) #root :is([data-user-message-bubble],.bg-user-message) {
+  backdrop-filter:blur(13px) saturate(1.18);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cp-tint) 23%,var(--cp-line)),inset 0 1px 1px #ffffff2b,0 7px 22px -10px var(--cp-shade);
+}
+html[data-codex-prism-glass="1"]:not([data-codex-prism-wallpaper="1"]) {
+  --cp-bubble:color-mix(in srgb,color-mix(in oklab,var(--cp-tint) 18%,var(--cp-card)) 76%,transparent);
+}
+@media(prefers-reduced-motion:reduce) { .cp-glass-light::before { transition:none; } }
+
+/* Scope the fallback to navigation outside a legacy wrapper. A cached
+   sibling must not disable the active panel. Blur only the backdrop so
+   fixed popovers retain their viewport coordinates. */
+:where(html[data-codex-prism-enabled="1"] #root [data-app-shell-workspace-row] > aside:has([data-sidebar-navigation-root])) {
+  position:relative;
+}
+#root [data-app-shell-workspace-row] > aside:where(:has([data-sidebar-navigation-root]:not(
+  [data-app-shell-left-panel-appearance], [data-app-shell-left-panel-appearance] *,
+  [hidden], [hidden] *, [data-app-shell-active-page="false"] *
+))):not([data-app-shell-left-panel-appearance]) {
+  html[data-codex-prism-enabled="1"][data-codex-prism-wallpaper="1"] & {
+    isolation:isolate;
+    background:transparent!important;
+    &::before {
+      content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+      border-radius:inherit;
+      background:color-mix(in srgb,var(--cp-side) calc(var(--codex-prism-panel-alpha)*100%),transparent);
+      backdrop-filter:blur(18px) saturate(1.18);
+    }
+  }
+  html[data-codex-prism-perf-mode="performance"] &::before { backdrop-filter:none!important; }
+  html[data-codex-prism-enabled="1"]:not([data-codex-prism-skin="host"]):not([data-codex-prism-wallpaper="1"]) & {
+    background:linear-gradient(165deg,color-mix(in srgb,var(--cp-tint) 3%,transparent),transparent 46%);
+  }
+}
+#root [data-app-shell-left-panel-appearance] {
+  html[data-codex-prism-enabled="1"]:not([data-codex-prism-skin="host"]) & {
+    background:linear-gradient(165deg,color-mix(in srgb,var(--cp-tint) 3%,transparent),transparent 46%);
+  }
+  html[data-codex-prism-enabled="1"][data-codex-prism-wallpaper="1"] & {
+    background:color-mix(in srgb,var(--cp-side) calc(var(--codex-prism-panel-alpha)*100%),transparent)!important;
+    backdrop-filter:blur(18px) saturate(1.18);
+  }
+  html[data-codex-prism-perf-mode="performance"] & { backdrop-filter:none!important; }
+}
+html[data-codex-prism-reduce-codex-motion="1"] #root :is([data-app-shell-left-panel-appearance],
+    [data-app-shell-workspace-row] > aside:has([data-sidebar-navigation-root])) {
+  transition-duration:0s!important; transition-delay:0s!important;
+  animation-duration:1ms!important; animation-delay:0s!important;
+}
+
+/* Keep optical effects off continuously scrolling surfaces when requested.
+   No changes to scrolling, keyboard handling, the editor or progress icons. */
+html[data-codex-prism-perf-mode="performance"] {
+  & #root :is([data-app-shell-fade],[data-composer-surface-variant],[data-user-message-bubble],.bg-user-message) {
+    backdrop-filter:none!important;
+  }
+  & #root [data-composer-surface-variant] {
+    background:linear-gradient(130deg,color-mix(in srgb,var(--cp-tint) 6%,transparent),transparent 55%),
+      color-mix(in srgb,var(--cp-card) 96%,transparent)!important;
+  }
+  & #root [data-app-action-timeline-scroll] > :has(> [data-thread-scroll-footer])::before {
+    backdrop-filter:none!important;
+    background:linear-gradient(transparent,var(--cp-bg))!important;
+  }
+  & .cp-atmosphere {
+    background:radial-gradient(ellipse 64% 220px at 50% 100%,color-mix(in srgb,var(--cp-tint) calc(21% * var(--codex-prism-intensity)),transparent),transparent);
+  }
+}
+html[data-codex-prism-reduce-codex-motion="1"] {
+  & #root :is(.sidebar-item,[data-app-shell-main-pane],
+      [data-app-shell-main-surface],[data-app-shell-active-page],[data-app-shell-fade],
+      [data-turn-transcript],[data-live-response-surface],[data-user-message-bubble],
+      [data-composer-surface-variant],[data-composer-trailing-controls] button),
+  & :is([role="menu"],[role="listbox"],[role="tooltip"],[role="menuitem"],[role="menuitemradio"],
+      [data-model-picker-view],[data-model-picker-list],[data-model-picker-view-toggle]) {
+    transition-duration:0s!important; transition-delay:0s!important;
+    animation-duration:1ms!important; animation-delay:0s!important;
+  }
+  & #root [data-app-action-timeline-scroll] > :has(> [data-thread-scroll-footer])::before,
+  & #root :is([data-app-shell-fade],[data-user-message-bubble],.bg-user-message) {backdrop-filter:none!important;}
+}
+
+#codex-prism-mascot-host:is([data-cp-resting],[data-cp-scroll-hold]) * { animation-play-state:paused!important; }
+
+/* Dot may keep an embedded thread mounted inside its main thread.
+   All panes share the same wallpaper/video element. */
+html[data-codex-prism-enabled="1"][data-codex-prism-dot-background="1"] #root .messaging-root {
+  background:var(--cp-bg)!important;
+  color:var(--cp-ink);
+  & :is(.messaging-root,.workspace,.thread-pane,.message-list,.conversation-footer) {
+    background:transparent!important;
+  }
+}
+html[data-codex-prism-enabled="1"][data-codex-prism-dot-background="1"]:is([data-codex-prism-bubble="aura"],[data-codex-prism-bubble="prism"]) {
+  /* Reserve space for the fixed avatar without changing the scroll range. */
+  &[data-codex-prism-wallpaper="1"] #root .messaging-root .thread-pane:has(> [style*="--orbit-messaging-header-"]) > .conversation-viewport {
+    --cp-dot-header-space:var(--messaging-header-inset,0px);
+    & > .messages-scroll {
+      top:max(0px,calc(var(--cp-dot-header-space) - 1rem));
+      --messaging-header-inset:min(1rem,var(--cp-dot-header-space));
+    }
+  }
+  /* The outer wrapper also contains attachments and actions. */
+  & #root .messaging-root .message-list {
+    & .message-row:is(.self,[data-dot-message]) .message-bubble {
+      color:var(--cp-ink)!important;
+      border-radius:var(--cp-radius)!important;
+    }
+    & .message-row.self .message-bubble {
+      --user-message-text-color:var(--cp-ink)!important;
+      background:linear-gradient(122deg,color-mix(in srgb,var(--cp-tint) 10%,transparent),transparent 78%),var(--cp-bubble)!important;
+      box-shadow:inset 0 1px 0 var(--cp-sheen),inset 0 0 0 1px color-mix(in srgb,var(--cp-tint) 19%,var(--cp-line)),0 5px 18px -8px var(--cp-shade)!important;
+    }
+    & .message-row[data-dot-message]:not(.self) .message-bubble {
+      background:linear-gradient(125deg,color-mix(in srgb,var(--cp-tint) 5%,transparent),transparent 68%),var(--cp-panel)!important;
+      box-shadow:inset 0 1px 0 var(--cp-sheen),inset 0 0 0 1px var(--cp-line),0 6px 24px -14px var(--cp-shade)!important;
+    }
+  }
+  &[data-codex-prism-bubble="aura"] #root .messaging-root .message-list .message-row.self .message-bubble {
+    box-shadow:inset 0 1px 0 var(--cp-sheen),0 1px 22px color-mix(in srgb,var(--cp-tint) 13%,transparent)!important;
+  }
+  &[data-codex-prism-wallpaper="1"]:not([data-codex-prism-perf-mode="performance"],[data-codex-prism-reduce-codex-motion="1"]) #root .messaging-root {
+    /* A masked scrollport prevents the bubbles from sampling the wallpaper. */
+    & .conversation-viewport > .messages-scroll { mask-image:none; }
+    & .message-list .message-row:is(.self,[data-dot-message]) .message-bubble {
+      backdrop-filter:blur(13px) saturate(1.16);
+    }
+  }
+}
+html[data-codex-prism-enabled="1"][data-codex-prism-dot-background="1"][data-codex-prism-wallpaper="1"] #root {
+  /* The avatar and its fade are anchored siblings outside .messaging-root.
+     Target Dot's anchor prefix, never the generated class or instance ID. */
+  & .pointer-events-none[style*="--orbit-messaging-header-"][class*="--app-shell-content-fade"] {
+    background-image:none!important;
+  }
+  & [style*="--orbit-messaging-header-"] [class~="group/orbit-profile"] span.pointer-events-none.bg-surface {
+    background-color:color-mix(in srgb,var(--cp-card) 72%,var(--cp-bubble))!important;
+  }
+  & .messaging-root {
+    background:transparent!important;
+    /* The bottom inset is a painted border. Keep its height and hit geometry. */
+    & .conversation-footer .composer-wrap { border-bottom-color:transparent!important; }
+    & .composer-wrap [data-codex-composer-root] > [class*="transcriptBackdrop-"],
+    & [data-role="composer"] [class*="background-"][class*="combined-"].pointer-events-none {
+      background:transparent!important;
+    }
+    & :is(.thread-sidebar,.messaging-sidebar) {
+      background:color-mix(in srgb,var(--cp-side) calc(var(--codex-prism-panel-alpha)*100%),transparent)!important;
+    }
+  }
+}
+/* The global menu row and the in-chat header are different nodes. Tint the
+   frame under the top row only, leaving drag, focus and caption buttons alone. */
+html[data-codex-prism-enabled="1"][data-codex-prism-title-style] #root [data-app-shell-frame] {
+  --cp-bar-fill:color-mix(in srgb,var(--cp-side) 36%,transparent);
+  --cp-bar-edge:color-mix(in srgb,var(--cp-side) 55%,transparent);
+  --cp-bar-base:var(--cp-side);
+  --codex-titlebar-tint:transparent!important;
+  background:linear-gradient(to bottom,var(--cp-bar-edge) 0,var(--cp-bar-fill) 24px,transparent 76px),
+    var(--cp-bar-base)!important;
+  & > :is(.h-toolbar-sm,[data-app-shell-application-menu-bar]):has(> [role="menubar"]),
+  & > [role="menubar"], & header[data-app-shell-titlebar] {
+    background-color:transparent!important;
+    --header-tint:transparent!important;
+  }
+  & [role="menubar"] {text-shadow:0 1px 4px color-mix(in srgb,var(--cp-bg) 60%,transparent);}
+}
+html[data-codex-prism-wallpaper="1"][data-codex-prism-title-style] #root [data-app-shell-frame] {
+  --cp-bar-base:transparent;
+  background:transparent!important;
+  & [role="menubar"] {text-shadow:none;}
+}
+/* Without native caption controls the menu itself provides the veil.
+   Keep the clear style completely transparent. */
+html[data-codex-prism-wallpaper="1"][data-codex-prism-title-style="veil"]:not([data-codex-prism-caption-overlay="1"]) #root [data-app-shell-frame] {
+  background:linear-gradient(to bottom,color-mix(in srgb,var(--cp-side) 12%,transparent),transparent 54px)!important;
+}
+html[data-codex-prism-enabled="1"][data-codex-prism-title-style="clear"] #root [data-app-shell-frame] {
+  --cp-bar-edge:color-mix(in srgb,var(--cp-side) 14%,transparent);
+  --cp-bar-fill:transparent;
+}
+html[data-codex-prism-enabled="1"][data-codex-prism-title-style="mist"] #root [data-app-shell-frame] {
+  --cp-bar-edge:color-mix(in srgb,var(--cp-tint) 11%,transparent);
+  --cp-bar-fill:color-mix(in srgb,var(--cp-side) 26%,transparent);
+  & > :is(.h-toolbar-sm,[data-app-shell-application-menu-bar]):has(> [role="menubar"]),
+  & > [role="menubar"] {
+    background-color:color-mix(in srgb,var(--cp-side) 46%,transparent)!important;
+    box-shadow:inset 0 -1px var(--cp-line);
+    backdrop-filter:var(--cp-menu-glass,none);
+  }
+}
+html[data-codex-prism-title-style="mist"][data-codex-prism-wallpaper="1"]:not([data-codex-prism-perf-mode],[data-codex-prism-win-blur]) {
+  --cp-menu-glass:blur(12px) saturate(1.14);
+}
+html[data-codex-prism-title-style="veil"] #root [data-app-shell-frame] {
+  & > [role="menubar"], & > :is(.h-toolbar-sm,[data-app-shell-application-menu-bar]) > [role="menubar"] {
+    opacity:var(--cp-menu-opacity,.84);
+    transition:var(--cp-menu-transition,none);
+    &:is(:hover,:focus-within), &:has([aria-expanded="true"]) { opacity:1; }
+  }
+  & > :is(.h-toolbar-sm,[data-app-shell-application-menu-bar]):hover > [role="menubar"] { opacity:1; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-codex-prism-title-style="veil"]:is([data-codex-prism-motion="smooth"],[data-codex-prism-motion="ultra"]):not([data-codex-prism-reduce-codex-motion]) {
+    --cp-menu-transition:opacity 140ms ease-out;
+  }
+}
+@media (forced-colors:active) {
+  html[data-codex-prism-title-style] { --cp-menu-opacity:1; }
+}
+
+#codex-prism-task-island[data-condensed] {
+  gap:5px;padding-inline:7px;
+  & .cp-status-clock {display:none}
+}
+/* A Markdown table scrolls inside its own viewport. Keep the rim inside it,
+   leave the column sizing and scroll controls to Codex. */
+@media screen {
+  html[data-codex-prism-enabled="1"][data-codex-prism-wallpaper="1"] #root [data-markdown-text-style] {
+    --cp-md-edge:clamp(12px,var(--markdown-font-size,1rem),18px);
+    --cp-md-line:color-mix(in srgb,var(--cp-link-tone) 10%,var(--cp-line));
+    --cp-md-fill:color-mix(in srgb,var(--cp-card) 74%,transparent);
+    & [data-markdown-table] {
+      /* The 32px floating copy / expand bar sits above the first row. */
+      &:not(:first-child):has(> [data-block-actions].bottom-full) {margin-block-start:2.125rem}
+      & table {
+        border-radius:10px;
+        background:var(--cp-md-fill);
+        box-shadow:inset 0 0 0 1px var(--cp-md-line);
+        & :is(th,td) {
+          border-color:var(--cp-md-line);
+          overflow-wrap:anywhere;
+          &:first-child {padding-inline-start:var(--cp-md-edge)}
+          &:last-child {padding-inline-end:var(--cp-md-edge)}
+        }
+        & th {
+          padding-block:.72em;
+          line-height:1.45;
+          background-image:linear-gradient(color-mix(in srgb,var(--cp-link-tone) 10%,transparent) 0 100%);
+        }
+        & thead tr:first-child th:first-child {border-start-start-radius:10px}
+        & thead tr:first-child th:last-child {border-start-end-radius:10px}
+        & tbody tr:last-child td {padding-block-end:.85em}
+      }
+    }
+    /* A fenced source can be div > code or div > pre > code. The source
+       already owns the horizontal padding, scrollbar and wrap toggle. */
+    & [data-code-block]:has(> [data-code-block-source]) {
+      /* Keep the host surface when the source uses a different syntax theme. */
+      &:not(html[data-codex-prism-theme="light"] [data-theme="dark"],html[data-codex-prism-theme="dark"] [data-theme="light"]) {
+        background:color-mix(in srgb,var(--cp-card) 90%,transparent);
+        border-color:var(--cp-md-line);
+        & > .sticky:has([data-code-block-controls]) {
+          background:color-mix(in srgb,var(--cp-link-tone) 7%,var(--cp-card));
+        }
+      }
+      & > [data-code-block-source] {
+        &:not(:first-child) {padding-block:.375rem 1rem}
+        /* In pre mode, overflowing text alone doesn't reserve trailing padding. */
+        & > :is(code,pre) {inline-size:fit-content;min-inline-size:100%}
+      }
+    }
+  }
+}
+/* Shared wallpaper surfaces. Keep solid editors, webviews and terminals intact. */
+html[data-codex-prism-enabled="1"][data-codex-prism-wallpaper="1"][data-codex-prism-theme="dark"] {
+  --cp-pane-rgb: 27 33 43;
+  --cp-frost:rgb(var(--cp-pane-rgb) / .61);
+  --cp-rim:1px solid #f0f6ff24;
+  --cp-pane-shadow:inset 0 1px #ffffff14,0 6px 22px -8px #06091266;
+  --cp-active:color-mix(in srgb,var(--cp-tint) 22%,#ebf2ff13);
+  --cp-wash:linear-gradient(125deg,color-mix(in srgb,var(--cp-tint) 9%,transparent),transparent 68%);
+  /* Preserve the calibrated opacity of generated scenes. File wallpapers
+     have more detail behind the sidebar, especially at the lower edge. */
+  &[data-codex-prism-media-paper] #root [data-app-shell-workspace-row] > aside:has([data-sidebar-navigation-root]):not(:has([data-app-shell-left-panel-appearance]))::before,
+  &[data-codex-prism-media-paper] #root [data-app-shell-left-panel-appearance] {
+    background:var(--cp-wash),rgb(var(--cp-pane-rgb) / calc(.6 * var(--codex-prism-panel-alpha)))!important;
+    backdrop-filter:blur(10px) saturate(1.09);
+    box-shadow:inset -1px 0 #ffffff16;
+  }
+  & #root [data-sidebar-navigation-root] {
+    color:#f5f7fc;
+    text-shadow:0 1px 2px #080b1399;
+    & .sidebar-item {border-radius:8px}
+    & .sidebar-item:hover:not(:disabled,[aria-disabled="true"],[data-file-drop-active="true"],[aria-expanded="true"],:has([aria-haspopup="menu"][aria-expanded="true"])) {background-color:#eff5ff17!important}
+    & .sidebar-item:is([aria-current="page"],[data-app-action-sidebar-thread-selected="true"]) {
+      background:var(--cp-active)!important;box-shadow:inset 0 0 0 1px #ffffff21;
+    }
+  }
+  & :is(#root,[data-radix-popper-content-wrapper]) [data-summary-panel-variant="summary"] {
+    background:var(--cp-wash),var(--cp-frost)!important;
+    border:var(--cp-rim);box-shadow:var(--cp-pane-shadow)!important;
+    backdrop-filter:blur(13px) saturate(1.12);
+    border-radius:15px;color:#f8faff; text-shadow:0 1px 2px #080b1380;
+    & [data-slot="thread-summary-panel-icon-button"] svg {color:#e5ebf5!important;opacity:.92}
+    & .sticky.bg-surface-elevated-secondary {
+      background:transparent!important;color:#e6ebf5!important;font-weight:550;
+      container-type:scroll-state;
+      &::before {content:"";position:absolute;inset:-8px 0 0;height:auto;pointer-events:none;z-index:-1;background:transparent!important}
+      @container scroll-state(stuck: top) {
+        &::before {
+          background:rgb(var(--cp-pane-rgb) / .95)!important;
+        }
+      }
+    }
+    & [data-slot="thread-summary-panel-item-label"] {color:#fafbff; font-weight:480}
+    & [data-slot="thread-summary-panel-item"]:hover {background-color:#ffffff16;border-radius:6px}
+    & [data-slot="thread-summary-panel-item-button"][class*="text-text/40"] {color:#d1d7e1!important}
+  }
+  & [data-radix-popper-content-wrapper] [data-summary-panel-variant="summary"] {
+    --cp-frost:rgb(var(--cp-pane-rgb) / .73);
+  }
+  & :is(#root,[data-radix-popper-content-wrapper]) {
+    & .text-codex-git-added {color:#8de4b3!important}
+    & .text-codex-git-deleted {color:#ff9faf!important}
+  }
+  & #root [data-app-shell-header-toolbar] button:focus-visible,
+  & #root [data-app-shell-tab-row] button:focus-visible,
+  & #root [data-new-tab-scroll-root] button:focus-visible {
+    outline:2px solid #a6d8ff!important;outline-offset:-2px;
+  }
+  & #root [data-app-shell-titlebar] :is([data-thread-summary-panel-toggle],[data-app-shell-workspace-layout-toggle],.conversation-header-control) {
+    border-radius:8px!important;
+    filter:drop-shadow(0 1px 1px #090e18a3);
+    &:hover {background-color:#ffffff20!important}
+    &[aria-pressed="true"] {background:var(--cp-active)!important;box-shadow:inset 0 0 0 1px #ffffff30!important}
+  }
+  & #root [data-app-shell-tab-controller] [data-tab-id]:has(>[role="tab"][aria-selected="true"]) {
+    background:var(--cp-active);box-shadow:inset 0 0 0 1px #ffffff22;border-radius:8px;
+  }
+  & #root [data-app-shell-tabs] > :has(> [data-app-shell-tab-panel-controller]:not([hidden]) [data-new-tab-scroll-root]) {
+    background:transparent!important;
+  }
+  & #root [data-new-tab-scroll-root] {
+    background:linear-gradient(125deg,#141c2c4a,#17192339)!important;
+    box-shadow:inset 1px 0 #ffffff20;
+    color:#f5f8ff;text-shadow:0 1px 3px #0009;
+    & [data-menu-overlay-surface]:has([data-browser-sidebar-address-input]),
+    & button > div.rounded-2xl {
+      background:var(--cp-wash),rgb(var(--cp-pane-rgb) / .62)!important;
+      box-shadow:var(--cp-pane-shadow)!important;border:var(--cp-rim);
+      backdrop-filter:blur(10px);
+    }
+    & button:hover > div.rounded-2xl {background-color:#424d61b0!important;box-shadow:inset 0 0 0 1px #ffffff45!important}
+    & [data-menu-overlay-surface]:focus-within {box-shadow:0 0 0 2px #aad6ff9c!important}
+    & input::placeholder {color:#eef2f9}
+  }
+  & #root [data-markdown-text-style] code:not(pre *,[data-code-block] *,[data-code-block-source] *,[data-language]) {
+    color:var(--cp-ink);background:color-mix(in srgb,var(--cp-card) 80%,transparent);
+    box-shadow:inset 0 0 0 1px var(--cp-md-line,var(--cp-line));border-radius:5px;
+  }
+  & #codex-prism-task-island {background:var(--cp-wash),#19212dc9;box-shadow:var(--cp-pane-shadow)}
+  & :is(#root,[data-floating-chat-surface]) [data-composer-surface-variant] {
+    & [data-composer-navigation-target="permissions"] :is(.text-warning,[class*="ComposerDropdownLabelValue"],[class*="ComposerDropdownLabelIcon"]) {color:#ffbd87!important}
+    & [contenteditable="true"] [data-placeholder]::before {color:#d4d9e3!important;opacity:.94!important}
+  }
+  /* In full tab view the compact composer is portalled outside #root.
+     Its painted surface and controls are siblings. */
+  & [data-quick-chat-drag-handle] .bg-surface-elevated-secondary:has(~ [data-floating-chat-surface]) {
+    background:var(--cp-wash),rgb(var(--cp-pane-rgb) / .79)!important;
+    border:var(--cp-rim);box-shadow:var(--cp-pane-shadow)!important;
+    backdrop-filter:blur(10px);
+  }
+  & [data-floating-chat-surface] .bg-neutral-solid.text-neutral-solid {
+    background-color:#f0f4fc!important;color:#161b24!important;
+  }
+  & #root [data-in-progress-fixed-content] .bg-surface-elevated-secondary:has(button) {
+    background:var(--cp-wash),rgb(var(--cp-pane-rgb) / .84)!important;
+    border-color:#ffffff24;box-shadow:inset 0 1px #ffffff12;
+  }
+  & #root [data-app-action-timeline-scroll] [class~="group/activity-header"] {
+    & .text-tertiary {color:#e4e9f3!important}
+    & [class*="cadencedShimmerHighlight"] {text-shadow:none}
+    &:hover .text-tertiary {color:#fff!important}
+  }
+  &[data-codex-prism-perf-mode="performance"] :is([data-summary-panel-variant="summary"],[data-new-tab-scroll-root] [data-menu-overlay-surface],[data-new-tab-scroll-root] button > div.rounded-2xl,[data-quick-chat-drag-handle] .bg-surface-elevated-secondary) {
+    backdrop-filter:none!important;
+  }
+}
+/* Windows paints its own caption glyphs. Match the native frame even when
+   Prism's content palette is independent. Keep the native hit targets. */
+html[data-codex-prism-enabled="1"][data-codex-os="win32"][data-codex-prism-caption-overlay="1"][data-codex-prism-wallpaper="1"] {
+  --cp-menu-opacity:1;
+  --cp-caption-ink:#1f1f1f;
+  --cp-caption-shadow:drop-shadow(0 1px 1px rgb(255 255 255 / .34));
+  --cp-caption-hover:rgb(0 0 0 / .09);
+  --cp-caption-tone:color-mix(in oklab,var(--cp-tint) 22%,#f4f4f4);
+  --cp-caption-fade:linear-gradient(180deg,color-mix(in srgb,var(--cp-caption-tone) 74%,transparent),
+    color-mix(in srgb,var(--cp-caption-tone) 61%,transparent) 46px,transparent 116px);
+  @media (prefers-color-scheme:dark) {
+    --cp-caption-ink:#fff;
+    --cp-caption-shadow:drop-shadow(0 1px 1px #090e18a3);
+    --cp-caption-hover:rgb(255 255 255 / .125);
+    --cp-caption-fade:linear-gradient(180deg,rgb(9 13 22 / .76),rgb(9 13 22 / .58) 41px,transparent 118px);
+  }
+  & #root [data-app-shell-frame] {
+    & > :is(.h-toolbar-sm,[data-app-shell-application-menu-bar]) > [role="menubar"] > :is(button,[role="menuitem"]),
+    & > [role="menubar"] > :is(button,[role="menuitem"]) {
+      color:var(--cp-caption-ink)!important;
+    }
+    & [data-app-shell-titlebar] :is([data-thread-summary-panel-toggle],[data-app-shell-workspace-layout-toggle],.conversation-header-control) {
+      color:var(--cp-caption-ink)!important;
+      filter:var(--cp-caption-shadow);
+      &:hover {background-color:var(--cp-caption-hover)!important}
+    }
+  }
+}
+/* The file counter and companions share the same narrow ledge in split view.
+   Give them separate hit areas. Avoid changing the size of the actual editor. */
+html[data-codex-prism-enabled="1"] #root [data-thread-find-composer]:has(.cp-dual-stage) {
+  container:cp-composer-row / inline-size;
+  @container cp-composer-row (width > 660px) {
+    & [data-codex-composer-root]:has([data-in-progress-fixed-content] .rounded-3xl button) .cp-dual-stage {
+      inset-inline-start:calc(50% + 110px);
+    }
+  }
+  @container cp-composer-row (max-width:660px) {
+    & [data-in-progress-fixed-content] .justify-center:has(.rounded-3xl button) {
+      justify-content:flex-start;
+    }
+    & [data-in-progress-fixed-content] .rounded-3xl:has(> .rounded-3xl) {
+      max-width:clamp(198px,45cqi,280px);
+    }
+    & [data-codex-composer-root]:has([data-in-progress-fixed-content] .rounded-3xl button) .cp-dual-stage {
+      inset-inline-start:clamp(218px,48%,300px);
+    }
+  }
+  @container cp-composer-row (max-width:414px) {
+    & [data-in-progress-fixed-content] .rounded-3xl:has(> .rounded-3xl) {max-width:100%}
+    & [data-in-progress-fixed-content] .justify-center:has(.rounded-3xl button) {
+      justify-content:center;
+    }
+    & [data-codex-composer-root]:has([data-in-progress-fixed-content] .rounded-3xl button) .cp-dual-stage {
+      visibility:hidden;
+    }
+  }
+}
